@@ -167,6 +167,10 @@ if (options.dtm) {
   if (provider.provider === 'IGN') {
     run('Download IGN terrain', 'tools/phase1/download-ign-dtm.mjs', [pipelineInfoPath, sourceTif])
     run('Prepare downloaded terrain', 'tools/phase1/prepare-dtm.mjs', [sourceTif, dtmDir, `EPSG:${georef.crs.code}`])
+  } else if (provider.provider === 'ICGC') {
+    const sourceArcGrid = path.join(sourceDir, 'terrain.asc')
+    run('Download ICGC terrain', 'tools/phase1/download-icgc-dtm.mjs', [pipelineInfoPath, sourceArcGrid])
+    run('Prepare downloaded terrain', 'tools/phase1/prepare-dtm.mjs', [sourceArcGrid, dtmDir, `EPSG:${georef.crs.code}`])
   } else if (provider.provider === 'Kartverket') {
     const extent = pipelineInfo.extent.projected
     const tileCount = (Math.ceil(extent.maxX / 1000) - Math.floor(extent.minX / 1000)) *

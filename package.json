@@ -9,6 +9,7 @@
     "georeference": "node tools/phase0/georeference.mjs",
     "apply-crs-override": "node tools/phase0/apply-crs-override.mjs",
     "download-ign-dtm": "node tools/phase1/download-ign-dtm.mjs",
+    "download-icgc-dtm": "node tools/phase1/download-icgc-dtm.mjs",
     "download-kartverket-dtm": "node tools/phase1/download-kartverket-dtm.mjs",
     "prepare-dtm": "node tools/phase1/prepare-dtm.mjs",
     "build-bundle": "node tools/phase1/build-bundle.mjs",
