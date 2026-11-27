@@ -17,8 +17,9 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
 - An external legend is excluded only when a recognizable legend-title text lies outside the
   densest map-content footprint; nearby out-of-footprint features are then treated as map
   furniture, not terrain.
-- **Open Can Camps question:** determine whether blank areas within the real map boundary mean
-  the standard white forest or remain genuinely unknown. Do not blanket-fill class ID 0 until
-  the map boundary, legend and source symbols support that interpretation.
+- **Can Camps white forest (resolved semantics):** the map legend labels a white swatch as
+  `Bosc`, so blank cells inside the mapped area mean runnable forest. The open work is the
+  spatial boundary, not the meaning: do not blanket-fill class ID 0 until the real map
+  boundary excludes the paper margin and the detached legend panel.
 - After changing either filter, rerun the Can Camps pipeline and inspect the class preview to
   ensure real water, paths and terrain remain represented.

@@ -325,28 +325,37 @@ npm.cmd run georeference -- "data/out/Can Camps TOTAL 2012 v2 - Còpia" "data/ge
 npm.cmd run resolve-terrain -- "data/out/Can Camps TOTAL 2012 v2 - Còpia/info.json" "data/georeferencing/can-camps-crs.json"
 ```
 
-The ICGC 5 m topographic DTM (2009–2018) was requested for the full Can Camps map extent.
-Its GeoTIFF and world file are kept under the ignored
-`data/out/Can Camps TOTAL 2012 v2 - Còpia/icgc-source/` directory. Prepare and package it
-with:
+The ICGC 5 m topographic DTM (2009–2018) is downloaded automatically from the public
+ICGC WCS for the full Can Camps map extent. The service only offers `ArcGrid`, so the
+downloader writes an `.asc` file and `prepare-dtm` parses it directly:
 
 ```powershell
-npm.cmd run prepare-dtm -- "data/out/Can Camps TOTAL 2012 v2 - Còpia/icgc-source/<downloaded>.tif" "data/out/Can Camps TOTAL 2012 v2 - Còpia/dtm" "EPSG:25831"
+npm.cmd run download-icgc-dtm -- "data/out/Can Camps TOTAL 2012 v2 - Còpia/pipeline-info.json" "data/out/Can Camps TOTAL 2012 v2 - Còpia/icgc-source/terrain.asc"
+npm.cmd run prepare-dtm -- "data/out/Can Camps TOTAL 2012 v2 - Còpia/icgc-source/terrain.asc" "data/out/Can Camps TOTAL 2012 v2 - Còpia/dtm" "EPSG:25831"
 npm.cmd run rasterize-classes -- "data/out/Can Camps TOTAL 2012 v2 - Còpia" "data/out/Can Camps TOTAL 2012 v2 - Còpia/dtm" "data/out/Can Camps TOTAL 2012 v2 - Còpia/classes"
 npm.cmd run build-bundle -- "data/out/Can Camps TOTAL 2012 v2 - Còpia" "data/out/Can Camps TOTAL 2012 v2 - Còpia/dtm" "data/out/Can Camps TOTAL 2012 v2 - Còpia/map.bundle" "data/out/Can Camps TOTAL 2012 v2 - Còpia/classes"
 ```
 
-The returned raster is 1,289 × 683 cells at 5 m, in EPSG:25831, with elevations from
-72.93 m to 297.54 m. `build-bundle` confirms that it covers the full 6.44 × 3.41 km map.
+The public gateway rewrites the coverage name: `coverage=icc:met5` arrives as the unknown
+`icc:met55`, while `coverage=icc:met` resolves to the 5 m MET coverage. The downloader uses
+the working name and records the resolved name in `terrain.asc.request.json`. The request
+is snapped outward to the ICGC 5 m grid, so no resampling is needed. The returned raster
+is 1,289 × 683 cells at 5 m, in EPSG:25831, with elevations from 72.93 m to 297.54 m.
+`build-bundle` confirms that it covers the full 6.44 × 3.41 km map.
 The class raster uses the DTM's 1,289 × 683 grid and 5 m cell size. It stores one unsigned
 8-bit ID per cell in `classes.bin`, with class names, provisional colours, symbol mappings,
 overlap priorities and per-class cell counts in `legend.json`; `metadata.json` records the
-grid and classified/unclassified totals. The latest Can Camps pass classified 229,028 cells
-and left 651,359 unclassified because no mapped terrain symbol covered them. Unmapped
+grid and classified/unclassified totals. The latest Can Camps pass classified 225,749 cells
+and left 654,638 unclassified because no mapped terrain symbol covered them. Unmapped
 symbols (including contour lines, which are represented by the DTM) are not guessed. The
 classification describes map symbols only; it does not define movement speeds or game
 rules. `build-bundle` verifies grid alignment and byte count, then places the class raster
 under `terrain/`. Unity import remains future work.
+
+The Can Camps legend resolves the white-area question: its `Bosc` entry is a white swatch,
+so blank cells inside the mapped area mean runnable forest, not unknown terrain. The
+remaining work is spatial, not semantic: define the real map boundary so the raster fills
+white forest only inside it and never over the paper margin or the detached legend panel.
 
 Before burning line features, the rasteriser also checks for map meridians: long, nearly
 perfectly straight north/south lines that form a repeated, regularly spaced grid in projected
@@ -383,20 +392,19 @@ existing prepared DTM directory or source GeoTIFF, pass `--dtm`; output defaults
 to the same input map; unrelated output is never overwritten.
 
 Some maps need verified information that cannot be inferred safely. For example, Can Camps
-needs its surveyed anchor, and the ICGC download currently requires a manual request. Resume
-the paused run by passing the known inputs:
+needs its surveyed anchor. Resume the paused run by passing the known inputs:
 
 ```powershell
 npm.cmd run build-map -- "data/input/my-map.ocd" --georeference "data/georeferencing/my-map.json" --dtm "data/out/my-map/dtm"
 ```
 
 Use `--crs-override` instead of `--georeference` only when projected coordinates are already
-preserved in the map and a verified CRS is all that is missing. IGN France and a single-tile
-Kartverket Norway request can run automatically; multi-tile Norway mosaics are not yet
-supported by this orchestrator. OCAD 9 and older must first be converted to the supported
-OCAD 12/2018 format. `--help` lists all options. The command stops and explains the missing
-input rather than guessing a location, CRS or terrain source. Unity import is still a separate
-step.
+preserved in the map and a verified CRS is all that is missing. ICGC Catalonia, IGN France
+and a single-tile Kartverket Norway request can run automatically; multi-tile Norway mosaics
+are not yet supported by this orchestrator. OCAD 9 and older must first be converted to the
+supported OCAD 12/2018 format. `--help` lists all options. The command stops and explains
+the missing input rather than guessing a location, CRS or terrain source. Unity import is
+still a separate step.
 
 ## Terrain-O and Norwegian terrain
 
