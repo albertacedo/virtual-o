@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-29** (white-forest footprint mask implemented; drape aligned)_
+_Last updated: **2026-11-29** (session closed: white-forest mask and drape aligned)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -20,6 +20,7 @@ of every session and updated at the end — see
 ### Later
 
 - [ ] Continue Phase 1: implement the Unity importer and export the first playable Unity terrain.
+- [ ] Review the Can Camps white-forest preview pack and tighten the footprint if the user finds edge artifacts or white areas that should not be forest.
 
 ### Housekeeping
 

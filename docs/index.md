@@ -3,8 +3,9 @@
 One paragraph: what this project is, who it is for, and what problem it solves.
 
 !!! info "Status"
-    Working as of **2026-11-26**: a resumable command can build terrain bundles from supported
-    OCAD maps when georeferencing and terrain inputs are available. Everything else is tracked in
+    Working as of **2026-11-29**: a resumable command can build terrain bundles from supported
+    OCAD maps when georeferencing and terrain inputs are available, including a white-forest
+    footprint mask and a drape aligned with the raster grid. Everything else is tracked in
     [Status](status.md).
 
 ## What it does
@@ -36,7 +37,7 @@ One paragraph: what this project is, who it is for, and what problem it solves.
 
 | Area | Status |
 |---|---|
-| Core | ✅ Resumable OCAD-to-bundle pipeline with terrain classes and height data |
+| Core | ✅ Resumable OCAD-to-bundle pipeline with terrain classes, white-forest mask and aligned drape |
 | Tests | ✅ Project checks pass |
 | Documentation | ⚠️ Architecture placeholders remain |
 | Release | ❌ |

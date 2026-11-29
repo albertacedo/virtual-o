@@ -9,6 +9,7 @@ and what is still pending.
 | 2026-11-26 | [Prepare Llinars DTM and first bundle](2026-11-26-dtm-bundle.md) | pending | Official DTM, heightmap and first map.bundle |
 | 2026-11-26 | [Multi-country DTM providers](2026-11-26-multicountry-dtm.md) | `59fb186` | France IGN and Norway Kartverket terrain bundles |
 | 2026-11-26 | [Automate Can Camps terrain bundle](2026-11-26-can-camps-automation.md) | `2b4a387`, `2151b96`, `2848a5a` | One-command pipeline, meridian and external legend filtering |
+| 2026-11-29 | [Can Camps white forest and drape alignment](2026-11-29-can-camps-white-forest.md) | `baf2e5b`, `fab5f49`, `5453215`, `e80e6fc`, `565ffb1` | ICGC WCS automation, white `Bosc` footprint mask and aligned drape |
 
 The first real session adds its row here:
 
