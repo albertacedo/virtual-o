@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-27** (ICGC DTM automated; white-forest semantics confirmed)_
+_Last updated: **2026-11-29** (white-forest footprint mask implemented)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -10,10 +10,6 @@ of every session and updated at the end — see
 
 ### Next up
 
-- [ ] Define the real Can Camps map boundary and fill white `Bosc` cells only inside it; the legend confirms that blank map areas are runnable forest, so the remaining work is spatial (exclude paper margin and the detached legend).
-- [x] Add the Can Camps Catalonia `.ocd`, verify its extent and used symbols, and georeference it to EPSG:25831 from the AP-7/C-16 anchor.
-- [x] Convert `Bugeat Nord.ocd` from OCAD 9 to OCAD 12/2018 and validate its extent and symbols.
-- [x] Confirm `Bugeat Nord` as France / EPSG:27572 from its preserved projected coordinates and the Bugeat location.
 - [ ] Extend DTM acquisition to additional countries and terrain-data providers beyond Catalonia and France.
 - [ ] Generalise terrain-data selection so the map CRS/location selects the appropriate country provider instead of assuming ICGC/Catalonia.
 
@@ -47,9 +43,10 @@ of every session and updated at the end — see
 - [x] Added external legend detection using a legend-title label and the dense map-content footprint; removed Can Camps legend samples and captions from the terrain-class raster.
 - [x] Automated the ICGC 5 m DTM download through the public WCS (`ArcGrid`) and extended `prepare-dtm` to parse it; rebuilt the Can Camps DTM and `map.bundle` with the same 72.93–297.54 m elevation range.
 - [x] Confirmed from the Can Camps legend that white means `Bosc` (runnable forest), narrowing the open question to the map-boundary mask.
-
-- [x] Finished task — short note or commit.
-- [x] Finished task.
+- [x] Added `forest_runnable` and a geometric map-footprint mask (30 m closing, enclosed holes) that fills white `Bosc` cells only inside the Can Camps map; verified with aligned overlays, rebuilt the bundle, and left the paper margin and legend unclassified.
+- [x] Added the Can Camps Catalonia `.ocd`, verified its extent and used symbols, and georeferenced it to EPSG:25831 from the AP-7/C-16 anchor.
+- [x] Converted `Bugeat Nord.ocd` from OCAD 9 to OCAD 12/2018 and validated its extent and symbols.
+- [x] Confirmed `Bugeat Nord` as France / EPSG:27572 from its preserved projected coordinates and the Bugeat location.
 
 ## How to update this page
 

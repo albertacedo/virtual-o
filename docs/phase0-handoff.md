@@ -345,8 +345,8 @@ is 1,289 × 683 cells at 5 m, in EPSG:25831, with elevations from 72.93 m to 297
 The class raster uses the DTM's 1,289 × 683 grid and 5 m cell size. It stores one unsigned
 8-bit ID per cell in `classes.bin`, with class names, provisional colours, symbol mappings,
 overlap priorities and per-class cell counts in `legend.json`; `metadata.json` records the
-grid and classified/unclassified totals. The latest Can Camps pass classified 225,749 cells
-and left 654,638 unclassified because no mapped terrain symbol covered them. Unmapped
+grid and classified/unclassified totals. The latest Can Camps pass classified 261,993 cells
+and left 618,394 unclassified because no mapped terrain symbol covered them. Unmapped
 symbols (including contour lines, which are represented by the DTM) are not guessed. The
 classification describes map symbols only; it does not define movement speeds or game
 rules. `build-bundle` verifies grid alignment and byte count, then places the class raster
@@ -354,8 +354,13 @@ under `terrain/`. Unity import remains future work.
 
 The Can Camps legend resolves the white-area question: its `Bosc` entry is a white swatch,
 so blank cells inside the mapped area mean runnable forest, not unknown terrain. The
-remaining work is spatial, not semantic: define the real map boundary so the raster fills
-white forest only inside it and never over the paper margin or the detached legend panel.
+rasteriser therefore adds `forest_runnable` (class ID 29, priority 5) as a fallback. It
+rasterises every non-text, non-excluded object into a coverage mask, closes gaps up to 30 m
+(6 cells at 5 m), keeps the enclosed holes as the map footprint, and fills only
+unclassified cells inside it. The paper margin and the detached legend connect to the
+raster border and stay unclassified. `metadata.json` records the filled and footprint cell
+counts, `map-area.bin` stores the mask, and `--no-white-forest` disables the fill. The
+latest pass filled 36,244 white-forest cells inside a 261,993-cell footprint.
 
 Before burning line features, the rasteriser also checks for map meridians: long, nearly
 perfectly straight north/south lines that form a repeated, regularly spaced grid in projected
