@@ -159,6 +159,30 @@ function exportSvg(inputPath, outputPath) {
   })
 }
 
+/**
+ * The OCAD exporter sizes its viewBox from the symbol extents, not the object
+ * coordinates, so the PNG gains a margin that does not match the raster grid.
+ * Crop the viewBox to the object bounds so the drape lines up with the DTM.
+ */
+function cropSvgToExtent(svg, bounds, scale) {
+  const match = svg.match(/viewBox="([^"]+)"/)
+  if (!match) return svg
+  const [vx, vy, vw, vh] = match[1].split(',').map(Number)
+  if (![vx, vy, vw, vh].every(Number.isFinite) || !(vw > 0) || !(vh > 0)) return svg
+  const unitsPerMetre = 100000 / scale
+  if (!(unitsPerMetre > 0) || !Number.isFinite(unitsPerMetre)) return svg
+  // `bounds` is in projected metres when the file has a CRS, otherwise in OCAD units.
+  const metresRatio = bounds.width * unitsPerMetre / vw
+  const unitsRatio = bounds.width / vw
+  const toUnits = Math.abs(metresRatio - 1) <= Math.abs(unitsRatio - 1) ? unitsPerMetre : 1
+  const translate = 2 * vy + vh
+  const x = bounds.minX * toUnits
+  const y = translate - bounds.maxY * toUnits
+  const width = bounds.width * toUnits
+  const height = bounds.height * toUnits
+  return svg.replace(match[0], `viewBox="${round(x, 3)},${round(y, 3)},${round(width, 3)},${round(height, 3)}"`)
+}
+
 /* --------------------------------------------------------------------- main */
 
 async function main() {
@@ -350,7 +374,8 @@ async function main() {
   let pngNote = 'not generated'
   try {
     exportSvg(inputPath, svgPath)
-    const svg = await fs.readFile(svgPath, 'utf8')
+    const svg = cropSvgToExtent(await fs.readFile(svgPath, 'utf8'), bounds, info.scale)
+    await fs.writeFile(svgPath, svg)
     const widthPx = Math.min(4096, Math.max(1024, Math.round(bounds.width * 2)))
     const png = new Resvg(svg, {
       fitTo: { mode: 'width', value: widthPx },

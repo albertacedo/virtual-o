@@ -246,6 +246,12 @@ npm.cmd run build-bundle -- "data/out/mapa Esprint llinars-converted" "data/out/
 The bundle contains the heightmap, its metadata, georeferenced OCAD vectors, the map
 drape and `manifest.json`. Terrain classes and the Unity importer are still pending.
 
+The drape is cropped to the OCAD object bounds, not to the symbol extents that the
+exporter uses for its viewBox. Without that crop the PNG carries a margin that does not
+exist in the raster grid, so stretching it to the manifest extent shifts every feature.
+The Can Camps drape is 4,096 × 2,167 px for the 6,440.7 × 3,406.9 m extent and aligns
+with the 1,289 × 683 class grid.
+
 1. Posar un `.ocd` real de l’usuari a `data/input`.
 2. Executar la Fase 0.
 3. Revisar `report.md`, `map.png` i `symbols.csv`.

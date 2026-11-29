@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-29** (white-forest footprint mask implemented)_
+_Last updated: **2026-11-29** (white-forest footprint mask implemented; drape aligned)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -44,6 +44,7 @@ of every session and updated at the end — see
 - [x] Automated the ICGC 5 m DTM download through the public WCS (`ArcGrid`) and extended `prepare-dtm` to parse it; rebuilt the Can Camps DTM and `map.bundle` with the same 72.93–297.54 m elevation range.
 - [x] Confirmed from the Can Camps legend that white means `Bosc` (runnable forest), narrowing the open question to the map-boundary mask.
 - [x] Added `forest_runnable` and a geometric map-footprint mask (30 m closing, enclosed holes) that fills white `Bosc` cells only inside the Can Camps map; verified with aligned overlays, rebuilt the bundle, and left the paper margin and legend unclassified.
+- [x] Cropped the map drape to the OCAD object bounds so `map.png` matches the raster extent; the Can Camps drape is now 4,096 × 2,167 px instead of 4,096 × 2,280 px.
 - [x] Added the Can Camps Catalonia `.ocd`, verified its extent and used symbols, and georeferenced it to EPSG:25831 from the AP-7/C-16 anchor.
 - [x] Converted `Bugeat Nord.ocd` from OCAD 9 to OCAD 12/2018 and validated its extent and symbols.
 - [x] Confirmed `Bugeat Nord` as France / EPSG:27572 from its preserved projected coordinates and the Bugeat location.
