@@ -4,7 +4,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-const [mapDirArg, dtmDirArg, outputDirArg] = process.argv.slice(2)
+const [mapDirArg, dtmDirArg, outputDirArg] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
+const fillWhiteForest = !process.argv.includes('--no-white-forest')
 if (!mapDirArg || !dtmDirArg || !outputDirArg) {
   console.error('usage: rasterize-classes.mjs <phase0-output-dir> <dtm-dir> <output-dir>')
   process.exit(1)
@@ -52,6 +53,7 @@ const classes = [
   { id: 26, name: 'forbidden_area', priority: 84, color: '#d34242' },
   { id: 27, name: 'railway', priority: 66, color: '#3c5963' },
   { id: 28, name: 'paved_surface', priority: 60, color: '#777777' },
+  { id: 29, name: 'forest_runnable', priority: 5, color: '#f2f8ec' },
 ]
 const byName = new Map(classes.map((item) => [item.name, item]))
 const symbolClasses = new Map()
@@ -97,6 +99,7 @@ const west = dtm.extent.west
 const north = dtm.extent.north
 const pixels = Buffer.alloc(width * height)
 const priorities = new Uint8Array(width * height)
+const coverage = new Uint8Array(width * height)
 const touchedClasses = new Uint32Array(classes.length)
 let mappedFeatures = 0
 let unmappedFeatures = 0
@@ -315,6 +318,11 @@ function burn(x, y, klass) {
   priorities[index] = klass.priority
 }
 
+function markCoverage(x, y) {
+  const index = pixelIndex(x, y)
+  if (index >= 0) coverage[index] = 1
+}
+
 function walkCoordinates(coords, visit) {
   if (!Array.isArray(coords)) return
   if (typeof coords[0] === 'number') visit(coords)
@@ -348,7 +356,7 @@ function pointInRing(x, y, ring) {
   return inside
 }
 
-function fillPolygon(rings, klass) {
+function fillPolygon(rings, visit) {
   const bounds = boundsOf(rings)
   const { minCol, maxCol, minRow, maxRow } = cellRange(bounds)
   if (minCol > maxCol || minRow > maxRow) return
@@ -357,13 +365,13 @@ function fillPolygon(rings, klass) {
     for (let col = minCol; col <= maxCol; col += 1) {
       const x = west + (col + 0.5) * resolution
       if (pointInRing(x, y, rings[0]) && !rings.slice(1).some((ring) => pointInRing(x, y, ring))) {
-        burn(x, y, klass)
+        visit(x, y)
       }
     }
   }
 }
 
-function drawLine(points, klass) {
+function drawLine(points, visit) {
   for (let i = 1; i < points.length; i += 1) {
     const [x1, y1] = points[i - 1], [x2, y2] = points[i]
     const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / (resolution * 0.45)))
@@ -373,39 +381,110 @@ function drawLine(points, klass) {
       const col = Math.floor((x - west) / resolution)
       const row = Math.floor((north - y) / resolution)
       if (col >= 0 && col < width && row >= 0 && row < height) {
-        burn(west + (col + 0.5) * resolution, north - (row + 0.5) * resolution, klass)
+        visit(west + (col + 0.5) * resolution, north - (row + 0.5) * resolution)
       }
     }
   }
 }
 
-function rasterizeGeometry(geometry, klass) {
+function rasterizeGeometry(geometry, visit) {
   if (!geometry) return
   switch (geometry.type) {
     case 'Polygon':
-      fillPolygon(geometry.coordinates, klass)
+      fillPolygon(geometry.coordinates, visit)
       break
     case 'MultiPolygon':
-      for (const polygon of geometry.coordinates) fillPolygon(polygon, klass)
+      for (const polygon of geometry.coordinates) fillPolygon(polygon, visit)
       break
     case 'LineString':
-      drawLine(geometry.coordinates, klass)
+      drawLine(geometry.coordinates, visit)
       break
     case 'MultiLineString':
-      for (const line of geometry.coordinates) drawLine(line, klass)
+      for (const line of geometry.coordinates) drawLine(line, visit)
       break
     case 'Point':
-      burn(...geometry.coordinates, klass)
+      visit(...geometry.coordinates)
       break
     case 'MultiPoint':
-      for (const point of geometry.coordinates) burn(...point, klass)
+      for (const point of geometry.coordinates) visit(...point)
       break
   }
+}
+
+// White forest is the paper colour, so it has no area symbol to rasterise. Estimate the
+// real map footprint from every drawn object, close small gaps, and keep the enclosed
+// holes. The paper margin and the detached legend stay outside because they connect to
+// the raster border.
+function dilate(mask, w, h, radius) {
+  const horizontal = new Uint8Array(w * h)
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w
+    for (let x = 0; x < w; x += 1) {
+      const from = Math.max(0, x - radius)
+      const to = Math.min(w - 1, x + radius)
+      let value = 0
+      for (let xx = from; xx <= to; xx += 1) if (mask[row + xx]) { value = 1; break }
+      horizontal[row + x] = value
+    }
+  }
+  const result = new Uint8Array(w * h)
+  for (let y = 0; y < h; y += 1) {
+    const from = Math.max(0, y - radius)
+    const to = Math.min(h - 1, y + radius)
+    for (let x = 0; x < w; x += 1) {
+      let value = 0
+      for (let yy = from; yy <= to; yy += 1) if (horizontal[yy * w + x]) { value = 1; break }
+      result[y * w + x] = value
+    }
+  }
+  return result
+}
+
+function erode(mask, w, h, radius) {
+  const inverted = new Uint8Array(w * h)
+  for (let i = 0; i < mask.length; i += 1) inverted[i] = mask[i] ? 0 : 1
+  const grown = dilate(inverted, w, h, radius)
+  const result = new Uint8Array(w * h)
+  for (let i = 0; i < grown.length; i += 1) result[i] = grown[i] ? 0 : 1
+  return result
+}
+
+function buildMapArea(mask, w, h, cellSize) {
+  const radius = Math.max(2, Math.round(30 / cellSize))
+  const closed = erode(dilate(mask, w, h, radius), w, h, radius)
+  const outside = new Uint8Array(w * h)
+  const stack = []
+  const push = (index) => {
+    if (!outside[index] && !closed[index]) {
+      outside[index] = 1
+      stack.push(index)
+    }
+  }
+  for (let x = 0; x < w; x += 1) { push(x); push((h - 1) * w + x) }
+  for (let y = 0; y < h; y += 1) { push(y * w); push(y * w + w - 1) }
+  while (stack.length > 0) {
+    const index = stack.pop()
+    const x = index % w
+    if (x > 0) push(index - 1)
+    if (x < w - 1) push(index + 1)
+    if (index >= w) push(index - w)
+    if (index < (h - 1) * w) push(index + w)
+  }
+  const area = new Uint8Array(w * h)
+  let cells = 0
+  for (let i = 0; i < area.length; i += 1) {
+    if (closed[i] || !outside[i]) {
+      area[i] = 1
+      cells += 1
+    }
+  }
+  return { area, cells, closingRadiusCells: radius, closingRadiusMetres: radius * cellSize }
 }
 
 for (let featureIndex = 0; featureIndex < collection.features.length; featureIndex += 1) {
   const feature = collection.features[featureIndex]
   if (meridianDetection.featureIndices.has(featureIndex) || legendDetection.featureIndices.has(featureIndex)) continue
+  if (feature.properties?.kind !== 'text') rasterizeGeometry(feature.geometry, markCoverage)
   const code = Number(feature.properties?.code)
   const sub = String(feature.properties?.sub ?? '0')
   const klass = byName.get(symbolSubclasses.get(`${code}.${sub}`) ?? symbolClasses.get(code))
@@ -414,17 +493,32 @@ for (let featureIndex = 0; featureIndex < collection.features.length; featureInd
     continue
   }
   mappedFeatures += 1
-  rasterizeGeometry(feature.geometry, klass)
+  rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass))
+}
+
+const whiteForest = byName.get('forest_runnable')
+let boundary = null
+let whiteForestCells = 0
+if (fillWhiteForest) {
+  boundary = buildMapArea(coverage, width, height, resolution)
+  for (let index = 0; index < pixels.length; index += 1) {
+    if (pixels[index] === 0 && boundary.area[index]) {
+      pixels[index] = whiteForest.id
+      priorities[index] = whiteForest.priority
+      whiteForestCells += 1
+    }
+  }
 }
 
 for (const id of pixels) if (id > 0) touchedClasses[id] += 1
 touchedClasses[0] = pixels.length - touchedClasses.reduce((sum, count) => sum + count, 0)
 await fs.mkdir(outputDir, { recursive: true })
 await fs.writeFile(path.join(outputDir, 'classes.bin'), pixels)
+if (boundary) await fs.writeFile(path.join(outputDir, 'map-area.bin'), boundary.area)
 const legend = {
   formatVersion: 1,
   encoding: 'unsigned 8-bit class ID; row-major; rows north to south',
-  rasterization: 'polygon cell-centre fill; lines sampled at less than half-cell intervals; points assigned to containing cell; repeated map meridians excluded',
+  rasterization: 'polygon cell-centre fill; lines sampled at less than half-cell intervals; points assigned to containing cell; repeated map meridians excluded; white map areas inside the estimated map footprint filled as forest_runnable',
   defaultClass: 0,
   overlapRule: 'higher class priority wins; equal priority uses the later OCAD feature',
   excludedMapGridLines: meridianDetection.method,
@@ -454,8 +548,19 @@ const metadata = {
   classifiedCells: touchedClasses.reduce((sum, count, id) => sum + (id ? count : 0), 0),
   unclassifiedCells: touchedClasses[0],
   totalCells: width * height,
+  whiteForest: boundary ? {
+    class: whiteForest.name,
+    classId: whiteForest.id,
+    filledCells: whiteForestCells,
+    mapAreaCells: boundary.cells,
+    closingRadiusCells: boundary.closingRadiusCells,
+    closingRadiusMetres: boundary.closingRadiusMetres,
+    method: 'dilate and erode every non-text map object, then keep enclosed holes as map area; fill unclassified cells inside it',
+    file: 'map-area.bin',
+  } : null,
 }
 await fs.writeFile(path.join(outputDir, 'legend.json'), `${JSON.stringify(legend, null, 2)}\n`)
 await fs.writeFile(path.join(outputDir, 'metadata.json'), `${JSON.stringify(metadata, null, 2)}\n`)
 console.log(`  rasterised ${mappedFeatures} mapped features; ${metadata.classifiedCells}/${metadata.totalCells} cells classified`)
+if (boundary) console.log(`  white forest: ${whiteForestCells} cells filled inside a ${boundary.cells}-cell map area`)
 console.log(`  wrote ${path.join(outputDir, 'classes.bin')}`)
