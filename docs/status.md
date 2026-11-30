@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-30** (Unity importer pulled to this machine, Input System and console warnings fixed)_
+_Last updated: **2026-11-30** (terrain placement, height orientation and terrain material fixed after the first Play test)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -20,6 +20,7 @@ of every session and updated at the end — see
 ### Later
 
 - [ ] Visual verification of the generated Can Camps scene: open the Unity project and press Play, then confirm movement, class speeds and blocking.
+- [ ] Move the Unity world to the manifest origin (local metres) so positions near 4.6 million metres stop losing float precision; the importer and `BundleWorld` currently use the projected easting and northing directly.
 - [ ] Import the bundle's `vectors/objects.geojson` into the Unity scene (roads, walls, buildings, cliffs).
 - [ ] Decide between Unity Terrain and a custom mesh with chunks and LOD for the final game terrain (ADR).
 - [ ] Move the provisional terrain-class movement rules (`TerrainClassRules`) into versioned bundle data.
@@ -58,6 +59,7 @@ of every session and updated at the end — see
 - [x] Rebuilt the Can Camps `map.bundle` on this machine with the current pipeline (ICGC DTM 72.93–297.54 m) and re-imported it: the first attempt failed `VerifyScene` because the local bundle still carried the old 4096 × 2280 drape. The rebuilt bundle verifies with the cropped 4096 × 2167 drape.
 - [x] Fixed the two Unity console warnings: the walker now uses the Input System package (`com.unity.inputsystem` 1.20.1, `activeInputHandler: 1`, no legacy Input Manager), and Burst editor compilation is off on this machine because Windows Smart App Control blocks its generated DLLs.
 - [x] Made `tasks.ps1 -Check` green on this machine: the MkDocs 2 notice no longer fails `--strict`, and the Unity compile check finds `dotnet` outside `PATH`.
+- [x] Fixed the two faults the first Play test exposed: the terrain was placed a full map height north of the map (Unity grows terrain towards +Z) and its heights were mirrored north-south, so the character spawned outside the collider and fell; the terrain also had no material template, which drew the ground magenta. The importer now puts the transform on the south-west corner, resamples the rows from south to north and assigns an explicit URP terrain material. `MapBundle.HeightAt` and four new `VerifyScene` checks (position, heights against the bundle, material shader, player over a `TerrainCollider`) would have caught it; verified in batch and with a rendered frame (zero magenta pixels).
 
 ## How to update this page
 

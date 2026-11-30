@@ -126,6 +126,19 @@ namespace VirtualO.EditorTools
             return data;
         }
 
+        /// <summary>
+        /// A rendered terrain needs an explicit material: without a template Unity falls back to
+        /// the built-in terrain material, which draws magenta under a render pipeline.
+        /// </summary>
+        static Material CreateTerrainMaterial(string folder)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Terrain/Lit");
+            if (shader == null) throw new InvalidOperationException("The URP terrain shader is missing.");
+            var material = new Material(shader) { name = "terrain" };
+            AssetDatabase.CreateAsset(material, $"{folder}/terrain.mat");
+            return material;
+        }
+
         static string CreateScene(MapBundle bundle, string folder, TerrainData data, Texture2D classes, float min, float max, string name)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -133,9 +146,13 @@ namespace VirtualO.EditorTools
 
             var terrainObject = new GameObject("Terrain");
             terrainObject.transform.SetParent(root, false);
-            terrainObject.transform.position = new Vector3((float)bundle.MapWest, min, (float)bundle.MapNorth);
+            // Unity grows a terrain from its transform towards +X and +Z, and world z is the
+            // projected northing, so the transform sits on the south-west corner of the map.
+            terrainObject.transform.position = new Vector3(
+                (float)bundle.MapWest, min, (float)(bundle.MapNorth - bundle.MapHeight));
             var terrain = terrainObject.AddComponent<Terrain>();
             terrain.terrainData = data;
+            terrain.materialTemplate = CreateTerrainMaterial(folder);
             var collider = terrainObject.GetComponent<TerrainCollider>();
             if (collider == null) collider = terrainObject.AddComponent<TerrainCollider>();
             collider.terrainData = data;
@@ -219,8 +236,9 @@ namespace VirtualO.EditorTools
             max = float.MinValue;
             for (var y = 0; y < resolution; y++)
             {
-                var south = (y + 0.5f) / resolution * (float)bundle.MapHeight;
-                var sourceRow = (float)((bundle.ClassNorth - (bundle.MapNorth - south)) / bundle.CellSize) - 0.5f;
+                // Terrain heightmap row 0 is the south edge; world z is the projected northing.
+                var northing = bundle.MapNorth - bundle.MapHeight + (y + 0.5f) / resolution * (float)bundle.MapHeight;
+                var sourceRow = (float)((bundle.ClassNorth - northing) / bundle.CellSize) - 0.5f;
                 for (var x = 0; x < resolution; x++)
                 {
                     var east = (x + 0.5f) / resolution * (float)bundle.MapWidth;

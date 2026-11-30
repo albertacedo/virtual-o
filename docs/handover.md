@@ -76,6 +76,9 @@ Then copy or restore the paths in `backup.targets` from the other machine, insta
   cannot be undone without resetting Windows.
 - The first import of a scene does not reopen automatically. Open
   `Assets/VirtualO/Generated/<map>/<map>.unity` from the Project window.
+- A batch run cannot take a project that the Editor already has open: Unity exits at once
+  with return code 1 and the log stops after "Successfully changed project path". Close the
+  Editor (check `Library/EditorInstance.json`) before `-batchmode`, and reopen it afterwards.
 - The ICGC WCS gateway rewrites the documented coverage name. `coverage=icc:met5` arrives
   as an unknown coverage, so the downloader requests `icc:met` and records the resolved name
   in `terrain.asc.request.json`. Do not "fix" the name back.

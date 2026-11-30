@@ -122,6 +122,29 @@ namespace VirtualO
             return Classes[row * Width + column];
         }
 
+        /// <summary>Bilinear elevation in metres at a world position; NaN outside the grid.</summary>
+        public float HeightAt(Vector3 world)
+        {
+            var column = (float)((world.x - ClassWest) / CellSize) - 0.5f;
+            var row = (float)((ClassNorth - world.z) / CellSize) - 0.5f;
+            if (!(column > -1f) || !(row > -1f) || column >= Width || row >= Height) return float.NaN;
+            var x0 = Mathf.Clamp(Mathf.FloorToInt(column), 0, Width - 1);
+            var y0 = Mathf.Clamp(Mathf.FloorToInt(row), 0, Height - 1);
+            var x1 = Mathf.Min(x0 + 1, Width - 1);
+            var y1 = Mathf.Min(y0 + 1, Height - 1);
+            var fx = Mathf.Clamp01(column - x0);
+            var fy = Mathf.Clamp01(row - y0);
+            var v00 = Heights[y0 * Width + x0];
+            var v10 = Heights[y0 * Width + x1];
+            var v01 = Heights[y1 * Width + x0];
+            var v11 = Heights[y1 * Width + x1];
+            if (!float.IsFinite(v00)) v00 = float.IsFinite(v10) ? v10 : v01;
+            if (!float.IsFinite(v10)) v10 = v00;
+            if (!float.IsFinite(v01)) v01 = v00;
+            if (!float.IsFinite(v11)) v11 = v00;
+            return Mathf.Lerp(Mathf.Lerp(v00, v10, fx), Mathf.Lerp(v01, v11, fx), fy);
+        }
+
         /// <summary>Finds a non-blocked cell near the centre, preferring a classified one.</summary>
         public bool TryFindWalkable(Vector3 centre, float maxRadius, out Vector3 position)
         {

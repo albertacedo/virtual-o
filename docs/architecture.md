@@ -71,8 +71,12 @@ map.bundle/
 
 The bundle is version 1. `manifest.json` records the source file hash, the CRS, the local
 origin, the projected extent, the heightmap encoding and the known limitations. The vectors
-keep projected metres; the game uses local coordinates — x east, z south from the
-north-west map origin — as described in the manifest.
+keep projected metres. The Unity importer feeds those projected metres straight into the
+world: `x` is the easting, `z` the northing, so the southern edge of the map has the smaller
+`z` and row 0 of every grid is the northern row. The manifest also describes the same axes as
+local metres from the north-west corner; the importer does not subtract that origin yet, so
+positions near 4.6 million metres lose roughly half a metre of float precision (see
+[Status](status.md)).
 
 ## Unity integration (implemented)
 
@@ -84,8 +88,13 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
 1. `manifest.json` is read first; an unknown `bundleVersion` or an unsupported grid aborts
    the import before any asset is created.
 2. The terrain is built on the **map extent** (6440.7 × 3406.9 m for Can Camps), with
-   heights resampled from the DTM grid, which may extend a few metres beyond the map. The
-   manifest origin is the world origin.
+   heights resampled from the DTM grid, which may extend a few metres beyond the map. Unity
+   grows a terrain from its transform towards +X and +Z and numbers its heightmap rows from
+   the southern edge, so the transform sits on the south-west corner,
+   `(MapWest, min, MapNorth - MapHeight)`, and the resampler walks the bundle rows from south
+   to north. The terrain also gets an explicit `Universal Render Pipeline/Terrain/Lit`
+   material: with no template Unity falls back to the built-in terrain shader and draws the
+   ground magenta.
 3. `drape/map.png` is imported as a texture and used as the single Terrain layer over the
    whole map.
 4. `terrain/classes.bin` is stored as an R8 texture (1289 × 683 for Can Camps) and sampled
@@ -93,6 +102,12 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    `TerrainClassRules`, never from drape colours.
 5. The player is a `CharacterController` whose speed and passability depend on the class
    under the player; the spawn picks a classified, walkable cell (a footpath today).
+
+`ProjectSetup.VerifyScene` guards the import: it fails when the terrain transform is not on
+the map's south-west corner, when resampled heights differ from the bundle at sample points
+(which catches a north-south flip), when the terrain material is not the URP terrain shader,
+when the player is outside the terrain, or when a ray down from the player does not hit the
+`TerrainCollider`. Run it with `ProjectSetup.ImportAndVerify` and `VIRTUALO_BUNDLE` set.
 
 Runtime code lives in `Assets/VirtualO/Runtime/` (`MiniJson`, `MapBundle`, `TerrainClassRules`,
 `BundleWorld`, `FirstPersonWalker`); Editor code in `Assets/VirtualO/Editor/` (`BundleImporter`,

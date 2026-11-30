@@ -96,6 +96,29 @@ namespace VirtualO.EditorTools
             var range = bundle.MaxElevation - bundle.MinElevation;
             Check(Mathf.Abs(data.size.y - range) < 1f, $"terrain height is {data.size.y:0.00} m, bundle range is {range:0.00} m");
 
+            // The terrain must cover the map extent, not be mirrored north or off the world.
+            var terrainPosition = terrain.transform.position;
+            var mapSouth = (float)(bundle.MapNorth - bundle.MapHeight);
+            Check(Mathf.Abs(terrainPosition.x - (float)bundle.MapWest) < 0.5f,
+                $"terrain starts at x {terrainPosition.x:0.0} m, the map west edge is {(float)bundle.MapWest:0.0} m");
+            Check(Mathf.Abs(terrainPosition.z - mapSouth) < 0.5f,
+                $"terrain starts at z {terrainPosition.z:0.0} m, the map south edge is {mapSouth:0.0} m");
+            Check(terrain.materialTemplate != null, "the terrain has no material template");
+            Check(terrain.materialTemplate.shader.name.Contains("Terrain"),
+                $"the terrain material uses the {terrain.materialTemplate.shader.name} shader");
+
+            // A heightmap flipped north-south still passes every size check, so compare a few
+            // points with the bundle: the terrain has to match the drape and the class raster.
+            foreach (var (east, north) in new[] { (0.30f, 0.40f), (0.60f, 0.60f), (0.50f, 0.85f) })
+            {
+                var sample = new Vector3((float)(bundle.MapWest + bundle.MapWidth * east), 0f,
+                    (float)(bundle.MapNorth - bundle.MapHeight * north));
+                var expected = bundle.HeightAt(sample);
+                var actual = terrain.SampleHeight(sample) + terrainPosition.y;
+                Check(Mathf.Abs(actual - expected) < 5f,
+                    $"terrain height at {sample.x:0}, {sample.z:0} is {actual:0.00} m, the bundle says {expected:0.00} m");
+            }
+
             var heights = data.GetHeights(0, 0, data.heightmapResolution, data.heightmapResolution);
             var low = float.MaxValue;
             var high = float.MinValue;
@@ -128,6 +151,21 @@ namespace VirtualO.EditorTools
             var ground = terrain.SampleHeight(player.transform.position) + terrain.transform.position.y;
             Check(player.transform.position.y > ground && player.transform.position.y < ground + 3f,
                 $"player sits at {player.transform.position.y:0.00} m, ground at {ground:0.00} m");
+
+            // The character only stands still if a collider is actually under its feet.
+            var position = player.transform.position;
+            Check(position.x > terrainPosition.x && position.x < terrainPosition.x + data.size.x &&
+                  position.z > terrainPosition.z && position.z < terrainPosition.z + data.size.z,
+                $"the player at {position.x:0.0}, {position.z:0.0} is outside the terrain");
+            var probe = new Ray(new Vector3(position.x, terrainPosition.y + data.size.y + 10f, position.z), Vector3.down);
+            var body = player.GetComponent<CharacterController>();
+            var wasEnabled = body.enabled;
+            body.enabled = false;
+            var hasGround = Physics.Raycast(probe, out var groundHit, data.size.y + 20f);
+            body.enabled = wasEnabled;
+            Check(hasGround, "a ray down from the player hits no collider");
+            Check(groundHit.collider is TerrainCollider,
+                $"a ray down from the player hits a {groundHit.collider.GetType().Name}");
             var className = world.ClassNameAt(player.transform.position);
             Check(className != "unclassified" && !TerrainClassRules.IsBlocked(className),
                 $"spawn class is {className}");

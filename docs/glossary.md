@@ -16,7 +16,7 @@ the domain and the docs, it belongs here. Do not explain a term twice: link to t
 | **Georeferencing** | Assigning a CRS and an anchor so local map metres become projected coordinates that can meet terrain data. | `georeference.mjs` |
 | **Anchor** | A point known both in local metres (`x`, `z`) and in projected metres (`easting`, `northing`). The anchor is the only thing that places the map on the Earth. | `data/georeferencing/` |
 | **Verified CRS override** | A checked EPSG code recorded for a map that preserves projected coordinates but has no CRS in its OCAD metadata (Bugeat). | `apply-crs-override.mjs` |
-| **Local coordinates** | Metres from the map's north-west corner: x east, z south. The frame the bundle and the game use. | `inspect.mjs` |
+| **Local coordinates** | Metres from the map's north-west corner: x east, z south, as the manifest records them. The Unity importer still uses the projected easting and northing directly (see [Architecture](architecture.md)). | `manifest.json` |
 | **Terrain class** | One of the IDs in `classes.bin`: open land, forest, water, road, cliff, building… A provisional symbol classification, not a movement rule. | `terrain/legend.json` |
 | **Class raster** | One unsigned byte per DTM cell in `terrain/classes.bin`, on exactly the same grid as the heightmap. | `rasterize-classes.mjs` |
 | **Symbol mapping** | The table that turns OCAD symbol codes into terrain classes, with a priority for overlaps. | `rasterize-classes.mjs` |
