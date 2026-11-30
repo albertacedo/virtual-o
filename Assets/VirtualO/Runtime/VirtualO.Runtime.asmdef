@@ -1,7 +1,9 @@
 {
     "name": "VirtualO.Runtime",
     "rootNamespace": "VirtualO",
-    "references": [],
+    "references": [
+        "Unity.InputSystem"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

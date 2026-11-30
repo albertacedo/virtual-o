@@ -21,6 +21,46 @@ namespace VirtualO.EditorTools
             Debug.Log($"Virtual-O: URP added ({request.Result.packageId})");
         }
 
+        /// <summary>
+        /// Installs the Input System package and makes it the only active input handler.
+        /// Run once per machine; Unity must be restarted afterwards.
+        /// </summary>
+        public static void UseInputSystem()
+        {
+            // Switch the handler first: the package asks for a restart when it is installed
+            // while the legacy Input Manager is still the active backend.
+            SetActiveInputHandler(1);
+            var package = UnityEditor.PackageManager.PackageInfo.FindForPackageName("com.unity.inputsystem");
+            if (package == null)
+            {
+                var request = Client.Add("com.unity.inputsystem");
+                while (!request.IsCompleted) Thread.Sleep(200);
+                if (request.Status != StatusCode.Success)
+                    throw new Exception($"Could not add the Input System: {request.Error?.message}");
+                package = request.Result;
+            }
+            Debug.Log($"Virtual-O: Input System ready ({package.version})");
+        }
+
+        /// <summary>Active input handling: 0 legacy Input Manager, 1 Input System, 2 both.</summary>
+        static void SetActiveInputHandler(int value)
+        {
+            var assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (assets.Length == 0) throw new Exception("ProjectSettings.asset not found.");
+            var settings = new SerializedObject(assets[0]);
+            var property = settings.FindProperty("activeInputHandler");
+            if (property == null) throw new Exception("activeInputHandler not found in ProjectSettings.");
+            if (property.intValue == value)
+            {
+                Debug.Log($"Virtual-O: active input handler is already {value}.");
+                return;
+            }
+            property.intValue = value;
+            settings.ApplyModifiedProperties();
+            AssetDatabase.SaveAssets();
+            Debug.Log($"Virtual-O: active input handler set to {value} (0 legacy, 1 Input System, 2 both). Restart Unity.");
+        }
+
         /// <summary>Builds a scene from the bundle named by the VIRTUALO_BUNDLE environment variable.</summary>
         public static void ImportFromEnvironment()
         {

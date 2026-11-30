@@ -1,10 +1,12 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace VirtualO
 {
     /// <summary>
-    /// Minimal first-person walker: WASD, mouse look, gravity and jump, with the speed and
-    /// blocking read from the bundle's terrain class under the player.
+    /// Minimal first-person walker: WASD or arrows, mouse look, gravity and jump, with the
+    /// speed and blocking read from the bundle's terrain class under the player. It uses the
+    /// Input System package; the project does not use the legacy Input Manager.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class FirstPersonWalker : MonoBehaviour
@@ -35,17 +37,22 @@ namespace VirtualO
 
         void Update()
         {
-            if (Input.GetKeyDown(KeyCode.Escape)) SetCursorLocked(!cursorLocked);
-            if (cursorLocked)
+            var keyboard = Keyboard.current;
+            var mouse = Mouse.current;
+
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame) SetCursorLocked(!cursorLocked);
+            if (cursorLocked && mouse != null)
             {
-                yaw += Input.GetAxis("Mouse X") * mouseSensitivity;
-                pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * mouseSensitivity, -85f, 85f);
+                // Mouse.delta is in pixels; 0.1 matches the legacy "Mouse X" sensitivity.
+                var delta = mouse.delta.ReadValue() * 0.1f;
+                yaw += delta.x * mouseSensitivity;
+                pitch = Mathf.Clamp(pitch - delta.y * mouseSensitivity, -85f, 85f);
             }
             transform.rotation = Quaternion.Euler(0f, yaw, 0f);
             if (view != null) view.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
 
-            var input = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
-            if (input.sqrMagnitude > 1f) input.Normalize();
+            var input = MoveInput(keyboard);
+            if (input.sqrMagnitude > 1f) input = input.normalized;
             var direction = transform.forward * input.y + transform.right * input.x;
 
             var speed = SpeedAt(transform.position);
@@ -55,7 +62,8 @@ namespace VirtualO
             if (controller.isGrounded)
             {
                 if (verticalSpeed < 0f) verticalSpeed = -2f;
-                if (Input.GetButtonDown("Jump")) verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                if (keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+                    verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
             }
             else
             {
@@ -64,6 +72,17 @@ namespace VirtualO
 
             var motion = direction * (speed * Time.deltaTime) + Vector3.up * (verticalSpeed * Time.deltaTime);
             controller.Move(motion);
+        }
+
+        static Vector2 MoveInput(Keyboard keyboard)
+        {
+            if (keyboard == null) return Vector2.zero;
+            var input = Vector2.zero;
+            if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) input.y += 1f;
+            if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) input.y -= 1f;
+            if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) input.x += 1f;
+            if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) input.x -= 1f;
+            return input;
         }
 
         float SpeedAt(Vector3 position)
