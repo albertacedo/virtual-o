@@ -54,6 +54,10 @@ try {
 
     if ($CI) { $env:CI = 'true' }
 
+    # Material 9.8 prints an MkDocs 2 deprecation notice, and --strict counts it as a warning.
+    # Silence that one notice so strict still fails on real content warnings.
+    $env:NO_MKDOCS_2_WARNING = '1'
+
     if (-not $SkipDocs) {
         if (-not (Test-Command python)) {
             throw 'python not found. Install the dependencies with: python -m pip install -r requirements.txt'

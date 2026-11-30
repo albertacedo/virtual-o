@@ -29,6 +29,8 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: mkdocs build --strict
+        env:
+          NO_MKDOCS_2_WARNING: '1'
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
