@@ -68,7 +68,8 @@ Temp/
 tmp/
 
 # Generated Unity content: rebuild it with Virtual-O > Import map.bundle
-Assets/VirtualO/Generated/\nAssets/VirtualO/Generated.meta
+Assets/VirtualO/Generated/
+Assets/VirtualO/Generated.meta
 
 # Unity .gitignore Template
 # Source: https://github.com/github/gitignore/blob/main/Unity.gitignore
