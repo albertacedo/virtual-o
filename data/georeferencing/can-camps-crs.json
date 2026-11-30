@@ -5,7 +5,15 @@
     "name": "ETRS89 / UTM zone 31N"
   },
   "confidence": "high",
-  "method": "User-provided AP-7/C-16 four-loop interchange at 41.489280 N, 2.059324 E, matched to the map road vectors at local x=855 m, z=2729 m.",
+  "method": "Four user-provided control points (lat/lon and OpenOrienteering Mapper mm coordinates) fitted with a least-squares affine transform from local metres to EPSG:25831; residuals 2-4 m. The single anchor is kept for reference only.",
+  "transform": {
+    "a": 0.9988886067,
+    "b": 0.0077861519,
+    "c": 420547.124,
+    "d": 0.0038093485,
+    "e": -1.0013050827,
+    "f": 4596455.831
+  },
   "anchor": {
     "name": "AP-7/C-16 four-loop interchange",
     "source": "User-provided geographic coordinate and map road-symbol match",

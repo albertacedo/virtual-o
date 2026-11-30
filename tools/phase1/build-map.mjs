@@ -129,14 +129,30 @@ const info = await readJson(path.join(mapDir, 'info.json'))
 const georef = await readJson(path.join(mapDir, 'georeference.json'))
 const width = info.extent.metres.width
 const height = info.extent.metres.height
-const west = georef.anchor.easting - georef.anchor.x
-const north = georef.anchor.northing + georef.anchor.z
+let west, south, east, north
+if (georef.transform) {
+  // A rotated map is not axis-aligned; take the bounding box of the four corners.
+  const { a, b, c, d, e, f } = georef.transform
+  const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, z]) => [
+    a * x + b * z + c,
+    d * x + e * z + f,
+  ])
+  west = Math.min(...corners.map((point) => point[0]))
+  east = Math.max(...corners.map((point) => point[0]))
+  south = Math.min(...corners.map((point) => point[1]))
+  north = Math.max(...corners.map((point) => point[1]))
+} else {
+  west = georef.anchor.easting - georef.anchor.x
+  north = georef.anchor.northing + georef.anchor.z
+  east = west + width
+  south = north - height
+}
 const pipelineInfo = {
   ...info,
   georeferencing: georef.crs,
   extent: {
     ...info.extent,
-    projected: { minX: west, minY: north - height, maxX: west + width, maxY: north },
+    projected: { minX: west, minY: south, maxX: east, maxY: north },
   },
 }
 const pipelineInfoPath = path.join(outputDir, 'pipeline-info.json')

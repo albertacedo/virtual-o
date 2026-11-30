@@ -29,11 +29,30 @@ if (!/^EPSG:\d+$/.test(dtm.crs)) throw new Error(`unsupported DTM CRS: ${dtm.crs
 const datumCompatible = mapCrs === 'EPSG:32632' && dtm.crs === 'EPSG:25832'
 if (dtm.crs !== mapCrs && !datumCompatible) throw new Error(`map and DTM CRS do not match: ${mapCrs} vs ${dtm.crs}`)
 
-const projectedMap = {
-  west: georef.anchor.easting - georef.anchor.x,
-  east: georef.anchor.easting - georef.anchor.x + mapInfo.extent.projected.maxX - mapInfo.extent.projected.minX,
-  north: georef.anchor.northing + georef.anchor.z,
-  south: georef.anchor.northing + georef.anchor.z - mapInfo.extent.projected.maxY + mapInfo.extent.projected.minY,
+// The bundle is consumed by an axis-aligned Unity terrain, so the map extent is the
+// north-up bounding box of the georeferenced map. A pure anchor translation keeps the
+// local map frame axis-aligned; an affine transform can rotate it.
+let projectedMap
+if (georef.transform) {
+  const { a, b, c, d, e, f } = georef.transform
+  const { width, height } = mapInfo.extent.metres
+  const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, z]) => [
+    a * x + b * z + c,
+    d * x + e * z + f,
+  ])
+  projectedMap = {
+    west: Math.min(...corners.map((point) => point[0])),
+    east: Math.max(...corners.map((point) => point[0])),
+    south: Math.min(...corners.map((point) => point[1])),
+    north: Math.max(...corners.map((point) => point[1])),
+  }
+} else {
+  projectedMap = {
+    west: georef.anchor.easting - georef.anchor.x,
+    east: georef.anchor.easting - georef.anchor.x + mapInfo.extent.projected.maxX - mapInfo.extent.projected.minX,
+    north: georef.anchor.northing + georef.anchor.z,
+    south: georef.anchor.northing + georef.anchor.z - mapInfo.extent.projected.maxY + mapInfo.extent.projected.minY,
+  }
 }
 const covers = projectedMap.west >= dtm.extent.west && projectedMap.east <= dtm.extent.east &&
   projectedMap.south >= dtm.extent.south && projectedMap.north <= dtm.extent.north
@@ -77,8 +96,8 @@ const manifest = {
   crs: georef.crs,
   origin: { easting: projectedMap.west, northing: projectedMap.north },
   map: {
-    width: mapInfo.extent.metres.width,
-    height: mapInfo.extent.metres.height,
+    width: projectedMap.east - projectedMap.west,
+    height: projectedMap.north - projectedMap.south,
     projectedExtent: projectedMap,
     localCoordinates: 'x east, z south from the north-west map origin',
   },

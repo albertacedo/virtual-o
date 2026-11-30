@@ -30,3 +30,4 @@ Do not write an ADR for a naming choice or a local refactor.
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted | 2026-11-25 |
 | [0002](0002-map-bundle-is-the-unity-importer-contract.md) | `map.bundle` is the Unity importer's only input | Accepted | 2026-11-30 |
 | [0003](0003-unity-project-at-the-repository-root-with-urp.md) | Unity project at the repository root with URP | Accepted | 2026-11-30 |
+| [0004](0004-affine-georeferencing-for-rotated-maps.md) | Affine georeferencing for rotated maps | Accepted | 2026-12-01 |

@@ -250,8 +250,10 @@ the repository root; see [Architecture](architecture.md#unity-integration-implem
 The drape is cropped to the OCAD object bounds, not to the symbol extents that the
 exporter uses for its viewBox. Without that crop the PNG carries a margin that does not
 exist in the raster grid, so stretching it to the manifest extent shifts every feature.
-The Can Camps drape is 4,096 × 2,167 px for the 6,440.7 × 3,406.9 m extent and aligns
-with the 1,289 × 683 class grid.
+The Can Camps drape is still rendered in the map's local frame (4,096 × 2,167 px). After
+the affine georeferencing the bundle extent is the rotated north-up bounding box
+(6,460.1 × 3,435.9 m) and the class grid is 1,293 × 689; the importer does not use the
+drape, and the class raster and the heightmap share the grid.
 
 1. Posar un `.ocd` real de l’usuari a `data/input`.
 2. Executar la Fase 0.
@@ -346,14 +348,15 @@ npm.cmd run build-bundle -- "data/out/Can Camps TOTAL 2012 v2 - Còpia" "data/ou
 The public gateway rewrites the coverage name: `coverage=icc:met5` arrives as the unknown
 `icc:met55`, while `coverage=icc:met` resolves to the 5 m MET coverage. The downloader uses
 the working name and records the resolved name in `terrain.asc.request.json`. The request
-is snapped outward to the ICGC 5 m grid, so no resampling is needed. The returned raster
-is 1,289 × 683 cells at 5 m, in EPSG:25831, with elevations from 72.93 m to 297.54 m.
-`build-bundle` confirms that it covers the full 6.44 × 3.41 km map.
-The class raster uses the DTM's 1,289 × 683 grid and 5 m cell size. It stores one unsigned
+is snapped outward to the ICGC 5 m grid, so no resampling is needed. After the affine
+georeferencing the returned raster is 1,293 × 689 cells at 5 m, in EPSG:25831, with
+elevations from 85.71 m to 297.54 m.
+`build-bundle` confirms that it covers the full 6.46 × 3.44 km map.
+The class raster uses the DTM's 1,293 × 689 grid and 5 m cell size. It stores one unsigned
 8-bit ID per cell in `classes.bin`, with class names, provisional colours, symbol mappings,
 overlap priorities and per-class cell counts in `legend.json`; `metadata.json` records the
-grid and classified/unclassified totals. The latest Can Camps pass classified 261,993 cells
-and left 618,394 unclassified because no mapped terrain symbol covered them. Unmapped
+grid and classified/unclassified totals. The latest Can Camps pass classified 264,169 cells
+and left 626,708 unclassified because no mapped terrain symbol covered them. Unmapped
 symbols (including contour lines, which are represented by the DTM) are not guessed. The
 classification describes map symbols only; it does not define movement speeds or game
 rules. `build-bundle` verifies grid alignment and byte count, then places the class raster

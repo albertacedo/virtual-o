@@ -33,17 +33,30 @@ const configPath = path.resolve(configArg)
 const config = JSON.parse(await fs.readFile(configPath, 'utf8'))
 const local = JSON.parse(await fs.readFile(path.join(outputDir, 'objects-local.geojson'), 'utf8'))
 
-for (const field of ['crs', 'anchor']) {
-  if (!config[field]) fail(`config is missing ${field}`)
-}
-for (const field of ['x', 'z', 'easting', 'northing']) {
-  if (!Number.isFinite(config.anchor[field])) fail(`anchor.${field} must be numeric`)
+if (!config.crs) fail('config is missing crs')
+if (config.transform) {
+  for (const field of ['a', 'b', 'c', 'd', 'e', 'f']) {
+    if (!Number.isFinite(config.transform[field])) fail(`transform.${field} must be numeric`)
+  }
+} else {
+  if (!config.anchor) fail('config is missing anchor or transform')
+  for (const field of ['x', 'z', 'easting', 'northing']) {
+    if (!Number.isFinite(config.anchor[field])) fail(`anchor.${field} must be numeric`)
+  }
 }
 
-const mapPoint = ([x, z]) => [
-  config.anchor.easting + x - config.anchor.x,
-  config.anchor.northing - z + config.anchor.z,
-]
+// A transform maps local metres (x east, z south) straight to projected metres:
+// easting = a*x + b*z + c, northing = d*x + e*z + f. It captures rotation and scale.
+// Without one, the anchor is a pure translation.
+const mapPoint = config.transform
+  ? ([x, z]) => [
+      config.transform.a * x + config.transform.b * z + config.transform.c,
+      config.transform.d * x + config.transform.e * z + config.transform.f,
+    ]
+  : ([x, z]) => [
+      config.anchor.easting + x - config.anchor.x,
+      config.anchor.northing - z + config.anchor.z,
+    ]
 
 const projected = {
   ...local,
@@ -60,7 +73,8 @@ const projected = {
 const metadata = {
   source: path.basename(outputDir),
   crs: config.crs,
-  anchor: config.anchor,
+  ...(config.anchor ? { anchor: config.anchor } : {}),
+  ...(config.transform ? { transform: config.transform } : {}),
   method: config.method ?? 'translation from a known anchor; validate against additional map features before LiDAR fusion',
   outputs: ['objects-georeferenced.geojson'],
 }

@@ -67,6 +67,7 @@ nav:
       - "0001 · Record architecture decisions": decisions/0001-record-architecture-decisions.md
       - "0002 · map.bundle is the Unity importer contract": decisions/0002-map-bundle-is-the-unity-importer-contract.md
       - "0003 · Unity project at the root with URP": decisions/0003-unity-project-at-the-repository-root-with-urp.md
+      - "0004 · Affine georeferencing for rotated maps": decisions/0004-affine-georeferencing-for-rotated-maps.md
   - Backup: backup.md
   - Releases: releases.md
   - Moving to another machine: handover.md
@@ -79,4 +80,5 @@ nav:
       - "2026-11-29 · Can Camps white forest and drape alignment": sessions/2026-11-29-can-camps-white-forest.md
       - "2026-11-30 · Unity importer and first playable terrain": sessions/2026-11-30-unity-importer.md
       - "2026-11-30 · Unity Play test fixes": sessions/2026-11-30-unity-playtest.md
+      - "2026-12-01 · Can Camps affine georeferencing": sessions/2026-12-01-can-camps-affine.md
   - Archive: archive/index.md

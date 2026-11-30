@@ -7,16 +7,16 @@ downloads a real terrain model, classifies the map symbols into terrain classes 
 world. Phase 0, Phase 1 and the Unity importer are implemented.
 
 !!! info "Status"
-    Working as of **2026-11-30**: a resumable command builds terrain bundles from supported
-    OCAD maps, and the Unity 6.3/URP importer turns the Can Camps bundle into a playable
-    terrain with terrain-driven movement. Everything else is tracked in
-    [Status](status.md).
+    Working as of **2026-12-01**: a resumable command builds terrain bundles from supported
+    OCAD maps (including rotated maps via an affine georeferencing transform), and the Unity
+    6.3/URP importer turns the Can Camps bundle into a playable terrain with terrain-driven
+    movement. Everything else is tracked in [Status](status.md).
 
 ## What it does
 
 1. Ingests an OCAD 10/12/2018 map and reports its format, georeferencing, extent and symbols,
    with vectors, an SVG rendering and a drape PNG.
-2. Georeferences the map with a verified anchor or CRS override, then selects the terrain
+2. Georeferences the map with a verified anchor, an affine transform or a CRS override, then selects the terrain
    provider from the CRS (ICGC, IGN or Kartverket) and downloads the DTM for the extent.
 3. Prepares a Float32 heightmap, rasterises the map symbols into one terrain class per cell,
    and filters meridian lines, detached legends and the white forest around them.

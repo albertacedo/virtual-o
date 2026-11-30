@@ -13,10 +13,11 @@ the domain and the docs, it belongs here. Do not explain a term twice: link to t
 | **Drape** | The rendered map image (`drape/map.png`) laid over the terrain grid, cropped to the object bounds so it matches the raster cells. | `inspect.mjs` |
 | **DTM** | Digital terrain model: a bare-earth elevation raster at a fixed resolution, the source of the heightmap. | `prepare-dtm.mjs` |
 | **Heightmap** | The prepared elevations: Float32, row-major, rows north to south, one value per DTM cell. | `height/heightmap.bin` |
-| **Georeferencing** | Assigning a CRS and an anchor so local map metres become projected coordinates that can meet terrain data. | `georeference.mjs` |
-| **Anchor** | A point known both in local metres (`x`, `z`) and in projected metres (`easting`, `northing`). The anchor is the only thing that places the map on the Earth. | `data/georeferencing/` |
+| **Georeferencing** | Assigning a CRS and an anchor or affine transform so local map metres become projected coordinates that can meet terrain data. | `georeference.mjs` |
+| **Anchor** | A point known both in local metres (`x`, `z`) and in projected metres (`easting`, `northing`). It is a pure translation, so it cannot express map rotation or scale. | `data/georeferencing/` |
+| **Affine transform** | Six coefficients (`a…f`) that map local metres (`x` east, `z` south) to projected metres, capturing translation, rotation and scale. Fitted from at least three control points. | `data/georeferencing/` |
 | **Verified CRS override** | A checked EPSG code recorded for a map that preserves projected coordinates but has no CRS in its OCAD metadata (Bugeat). | `apply-crs-override.mjs` |
-| **Local coordinates** | Metres from the map's north-west corner: x east, z south, as the manifest records them. The Unity importer still uses the projected easting and northing directly (see [Architecture](architecture.md)). | `manifest.json` |
+| **Local coordinates** | Metres from the map's north-west corner: x east, z south, as the manifest records them. The Unity importer offsets projected coordinates by the map origin and works in these local metres (see [Architecture](architecture.md)). | `manifest.json` |
 | **Terrain class** | One of the IDs in `classes.bin`: open land, forest, water, road, cliff, building… A provisional symbol classification, not a movement rule. | `terrain/legend.json` |
 | **Class raster** | One unsigned byte per DTM cell in `terrain/classes.bin`, on exactly the same grid as the heightmap. | `rasterize-classes.mjs` |
 | **Symbol mapping** | The table that turns OCAD symbol codes into terrain classes, with a priority for overlaps. | `rasterize-classes.mjs` |

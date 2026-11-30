@@ -12,7 +12,7 @@ run can be repeated.
 ```text
 build-map.mjs
   ├─ phase 0 · inspect.mjs             .ocd → report, symbols, vectors, drape
-  ├─ phase 0 · georeference.mjs        local metres → a projected CRS (verified anchor)
+  ├─ phase 0 · georeference.mjs        local metres → a projected CRS (anchor or affine transform)
   ├─ phase 0 · apply-crs-override.mjs  preserved coordinates + verified CRS only
   ├─ phase 1 · resolve-terrain-source  CRS → provider and dataset
   ├─ phase 1 · download-*-dtm          provider → GeoTIFF or ArcGrid for the extent
@@ -31,7 +31,7 @@ documented in [Phase 0 handoff](phase0-handoff.md).
 | File | Responsibility |
 |---|---|
 | `tools/phase0/inspect.mjs` | Reads OCAD with `ocad2geojson` and writes `info.json`, `report.md`, `symbols.json`, `symbols.csv`, `objects.geojson`, `objects-local.geojson`, `map.svg` and `map.png`. Crops the drape to the object bounds. |
-| `tools/phase0/georeference.mjs` | Applies a verified anchor — a point known in local metres and in projected metres — and writes `objects-georeferenced.geojson` plus `georeference.json`. |
+| `tools/phase0/georeference.mjs` | Applies a verified anchor — a point known in local metres and in projected metres — or a least-squares affine transform that also captures rotation and scale; writes `objects-georeferenced.geojson` plus `georeference.json`. |
 | `tools/phase0/apply-crs-override.mjs` | Records a verified CRS for a map whose projected coordinates are preserved but whose OCAD CRS catalog and code are empty. |
 | `tools/phase1/resolve-terrain-source.mjs` | Maps a CRS to a provider (`EPSG:25831 → ICGC`, `EPSG:27572 → IGN`, `EPSG:32632 → Kartverket`) and writes `terrain-source.json`. Refuses an unknown CRS instead of guessing. |
 | `tools/phase1/download-icgc-dtm.mjs` | Requests the ICGC WCS ArcGrid for the map extent, snapped outward to the ICGC 5 m grid. |
@@ -47,7 +47,7 @@ documented in [Phase 0 handoff](phase0-handoff.md).
 | Path | In Git? | Contents |
 |---|---|---|
 | `data/input/` | yes | Source `.ocd` maps. |
-| `data/georeferencing/` | yes | Verified anchors and CRS overrides, one JSON file per map. |
+| `data/georeferencing/` | yes | Verified anchors, affine transforms and CRS overrides, one JSON file per map. |
 | `data/out/` | **no** | Ingest output, DTM sources, prepared heightmaps, class rasters, previews and `map.bundle` directories. Generated, backed up separately. |
 | `Backups/` | **no** | `scripts/backup.ps1` copies, with a manifest. See [Backup](backup.md). |
 | `tools/mapper/` | **no** | Local OpenOrienteering Mapper bundle used to convert OCAD 9 and older. See [Moving to another machine](handover.md). |
@@ -78,6 +78,15 @@ their float precision. The bundle still records the projected extent; only the U
 applies the offset. `BundleImporter.ElevationScale` (1.0, real-world) is applied in the
 same step; exaggeration is pending play-testing.
 
+Georeferencing can be a pure anchor translation or an affine transform. The affine form is
+needed when the OCAD map is rotated relative to the projected CRS: the four control points
+of Can Camps give a least-squares fit with a ~0.45° rotation and a ~1.0 scale, and the
+residuals are 2–4 m. The map is then rotated inside a north-up extent. `build-map.mjs` and
+`build-bundle.mjs` take the bounding box of the four transformed corners, so the DTM is
+downloaded for the whole rotated map and the Unity terrain spans that bounding box. The
+vectors and the class raster stay in projected metres, which is what keeps the contours on
+the DTM. See [ADR 0004](decisions/0004-affine-georeferencing-for-rotated-maps.md).
+
 ## Unity integration (implemented)
 
 A Unity project now lives at the repository root (`Assets/`, `Packages/`, `ProjectSettings/`)
@@ -87,7 +96,8 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
 
 1. `manifest.json` is read first; an unknown `bundleVersion` or an unsupported grid aborts
    the import before any asset is created.
-2. The terrain is built on the **map extent** (6440.7 × 3406.9 m for Can Camps), with
+2. The terrain is built on the **map extent** (6460.1 × 3435.9 m for Can Camps after the
+   affine fit, which is the north-up bounding box of the rotated map), with
    heights resampled from the DTM grid, which may extend a few metres beyond the map. Unity
    grows a terrain from its transform towards +X and +Z and numbers its heightmap rows from
    the southern edge, so the transform sits on the south-west corner,
@@ -100,9 +110,9 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    turns into a mirror. The terrain geometry uses a 1 px heightmap pixel error so the
    patches do not crack when the camera moves.
 3. `drape/map.png` is still in the bundle, but the importer now builds the ground texture
-   from `terrain/classes.bin` and the legend colours (1288 × 681 px for Can Camps, sampled
+   from `terrain/classes.bin` and the legend colours (1292 × 687 px for Can Camps, sampled
    with the same `ClassAt` the walker uses), so the ground reads as the rasterised terrain
-   classes instead of the OCAD photo. The R8 `classes` texture (1289 × 683) is still
+   classes instead of the OCAD photo. The R8 `classes` texture (1293 × 689) is still
    sampled by `BundleWorld` for gameplay lookups; movement speed and blocking come from
    `TerrainClassRules`, never from ground colours.
 5. The player is a `CharacterController` whose speed and passability depend on the class

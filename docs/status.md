@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-30** (third Play test: real-world elevation scale, x2 speed, test HUD, alignment review)_
+_Last updated: **2026-12-01** (affine georeferencing from four control points; the contours now fit the DTM)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -19,9 +19,8 @@ of every session and updated at the end — see
 
 ### Later
 
-- [ ] Visual verification of the generated Can Camps scene: open the Unity project and press Play, then confirm movement, class speeds and blocking.
-- [ ] Decide the final elevation scale: the importer now uses real-world heights (`BundleImporter.ElevationScale` = 1.0); the 2.5× exaggeration was reverted for play-testing, and the map size and player speed (currently x2) still need tuning.
-- [ ] Investigate the terrain/map alignment: the river should sit in the lowest ground, but the DTM relief does not match the map. The verified anchor is exact (0.000 m) and the class raster agrees with the heightmap (water avg 168 m vs forest avg 223 m), so check OCAD rotation/scale and the ICGC tile coverage.
+- [ ] Visual verification of the regenerated Can Camps scene with the affine georeferencing: open the Unity project, import `data/out/can-camps-affine/map.bundle` and press Play, then confirm movement, class speeds and blocking.
+- [ ] Decide the final elevation scale: the importer now uses real-world heights (`BundleImporter.ElevationScale` = 1.0); the 2.5× exaggeration was reverted for play-testing, and the map size and player speed (currently x2) still need tuning. The OCAD extent also contains the legend and a large empty gap east of the main map, so the terrain should eventually be cropped to the map content.
 - [ ] Import the bundle's `vectors/objects.geojson` into the Unity scene (roads, walls, buildings, cliffs).
 - [ ] Decide between Unity Terrain and a custom mesh with chunks and LOD for the final game terrain (ADR).
 - [ ] Move the provisional terrain-class movement rules (`TerrainClassRules`) into versioned bundle data.
@@ -62,6 +61,8 @@ of every session and updated at the end — see
 - [x] Made `tasks.ps1 -Check` green on this machine: the MkDocs 2 notice no longer fails `--strict`, and the Unity compile check finds `dotnet` outside `PATH`.
 - [x] Fixed the two faults the first Play test exposed: the terrain was placed a full map height north of the map (Unity grows terrain towards +Z) and its heights were mirrored north-south, so the character spawned outside the collider and fell; the terrain also had no material template, which drew the ground magenta. The importer now puts the transform on the south-west corner, resamples the rows from south to north and assigns an explicit URP terrain material. `MapBundle.HeightAt` and four new `VerifyScene` checks (position, heights against the bundle, material shader, player over a `TerrainCollider`) would have caught it; verified in batch and with a rendered frame (zero magenta pixels).
 - [x] Second Play test: the terrain relief read as too gentle, the walker felt stuck and the mountains flickered and could be seen through when moving. The world is now placed in local metres (origin at the north-west corner), so float precision stops ruining the motion and the terrain LOD; the DTM is exaggerated by `BundleImporter.ElevationScale` (2.5×) and the terrain geometry uses a 1 px heightmap error. The ground is now a rasterised class-colour texture (1288 × 681 px, sampled with the same `ClassAt` the walker uses) instead of the OCAD photo, and the URP terrain layer gets a matte mask map so the ground is no longer mirror-bright. Verified with a batch `ImportAndVerify` (green) and a rendered frame (zero magenta pixels).
+- [x] Third Play test: reverted the 2.5× relief to real-world heights (`BundleImporter.ElevationScale` = 1.0), added a temporary x2 `speedMultiplier`, and put a top-left test HUD in `FirstPersonWalker` that shows the class underfoot and the current speed. Fixed the impassable-zone trap: a blocked cell now keeps a 1.0 m/s escape speed and the forward probe only blocks when the cell underfoot is passable. Committed as `bdf9b7d`.
+- [x] Replaced the single Can Camps anchor with a least-squares affine transform fitted from four user-supplied control points (lat/lon and OpenOrienteering Mapper mm); `georeference.mjs` now accepts `transform`, `build-map.mjs` and `build-bundle.mjs` use the rotated north-up bounding box, and the rebuilt bundle covers the new extent. Verified numerically: the 277 master contour lines follow the DTM at a length-weighted RMS of 1.77 m (median 1.34 m), and the georeferenced vectors match the transform to 0.000 m. The old anchor is kept for reference only. See [ADR 0004](decisions/0004-affine-georeferencing-for-rotated-maps.md).
 
 ## How to update this page
 
