@@ -20,6 +20,9 @@ namespace VirtualO
         public float probeDistance = 0.7f;
         public float startYaw = 180f;
 
+        [Tooltip("Temporary multiplier for play-testing; set to 1 for final speeds.")]
+        public float speedMultiplier = 2f;
+
         CharacterController controller;
         float yaw;
         float pitch;
@@ -55,7 +58,7 @@ namespace VirtualO
             if (input.sqrMagnitude > 1f) input = input.normalized;
             var direction = transform.forward * input.y + transform.right * input.x;
 
-            var speed = SpeedAt(transform.position);
+            var speed = SpeedAt(transform.position) * speedMultiplier;
             var target = transform.position + direction.normalized * probeDistance;
             if (speed > 0f && !IsWalkable(target)) speed = 0f;
 
@@ -93,6 +96,18 @@ namespace VirtualO
         }
 
         bool IsWalkable(Vector3 position) => world == null || world.IsWalkable(position);
+
+    void OnGUI()
+    {
+        if (world == null) return;
+        var className = world.ClassNameAt(transform.position);
+        var baseSpeed = TerrainClassRules.For(className);
+        var speed = baseSpeed.Blocked ? 0f : baseSpeed.Speed * speedMultiplier;
+        var rect = new Rect(10f, 10f, 320f, 60f);
+        GUI.Box(rect, "");
+        GUI.Label(new Rect(16f, 14f, 300f, 20f), $"Material: {className}");
+        GUI.Label(new Rect(16f, 34f, 300f, 20f), $"Speed: {speed:0.0} m/s (base {baseSpeed.Speed:0.0}, x{speedMultiplier:0.##})");
+    }
 
         void SetCursorLocked(bool locked)
         {

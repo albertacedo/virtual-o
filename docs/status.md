@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-30** (second Play test: relief, grounding and a rasterised ground)_
+_Last updated: **2026-11-30** (third Play test: real-world elevation scale, x2 speed, test HUD, alignment review)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -20,7 +20,8 @@ of every session and updated at the end — see
 ### Later
 
 - [ ] Visual verification of the generated Can Camps scene: open the Unity project and press Play, then confirm movement, class speeds and blocking.
-- [ ] Decide the final elevation scale: the importer now exaggerates the DTM by `BundleImporter.ElevationScale` (2.5×) so the relief reads at eye height; tune or replace with real-world heights after play-testing.
+- [ ] Decide the final elevation scale: the importer now uses real-world heights (`BundleImporter.ElevationScale` = 1.0); the 2.5× exaggeration was reverted for play-testing, and the map size and player speed (currently x2) still need tuning.
+- [ ] Investigate the terrain/map alignment: the river should sit in the lowest ground, but the DTM relief does not match the map. The verified anchor is exact (0.000 m) and the class raster agrees with the heightmap (water avg 168 m vs forest avg 223 m), so check OCAD rotation/scale and the ICGC tile coverage.
 - [ ] Import the bundle's `vectors/objects.geojson` into the Unity scene (roads, walls, buildings, cliffs).
 - [ ] Decide between Unity Terrain and a custom mesh with chunks and LOD for the final game terrain (ADR).
 - [ ] Move the provisional terrain-class movement rules (`TerrainClassRules`) into versioned bundle data.

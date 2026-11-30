@@ -75,8 +75,8 @@ keep projected metres. The Unity importer now places the world in **local** metr
 north-west corner: `x` is the easting minus the map origin, `z` the northing minus the map
 origin, so the map spans `x = 0..MapWidth` and `z = -MapHeight..0` and positions keep
 their float precision. The bundle still records the projected extent; only the Unity side
-applies the offset. `BundleImporter.ElevationScale` (2.5×) exaggerates the DTM in the
-same step.
+applies the offset. `BundleImporter.ElevationScale` (1.0, real-world) is applied in the
+same step; exaggeration is pending play-testing.
 
 ## Unity integration (implemented)
 
@@ -93,7 +93,7 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    the southern edge, so the transform sits on the south-west corner,
    `(0, min, -MapHeight)` in **local** metres (x east, z south from the north-west
    corner), and the resampler walks the bundle rows from south to north. Heights are
-   multiplied by `BundleImporter.ElevationScale` (2.5×) so the relief reads at eye height.
+   used at real-world scale (`BundleImporter.ElevationScale` = 1.0); exaggeration is pending play-testing.
    The terrain also gets an explicit `Universal Render Pipeline/Terrain/Lit` material and a
    matte mask map: without a template Unity falls back to the built-in terrain shader and
    draws the ground magenta, and without a mask the shader samples white and the ground

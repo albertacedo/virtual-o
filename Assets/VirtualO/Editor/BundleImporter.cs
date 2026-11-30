@@ -23,7 +23,7 @@ namespace VirtualO.EditorTools
         /// Vertical exaggeration of the terrain. Orienteering maps are read at a glance and their
         /// real relief is too gentle to feel while walking; raise or lower this to taste.
         /// </summary>
-        public const float ElevationScale = 2.5f;
+        public const float ElevationScale = 1.0f;
 
         [MenuItem("Virtual-O/Import map.bundle…")]
         public static void ImportFromDialog()
