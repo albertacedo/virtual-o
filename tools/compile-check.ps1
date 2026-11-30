@@ -10,6 +10,16 @@
 
 $ErrorActionPreference = 'Stop'
 
+# dotnet is not always on PATH (a fresh SDK install only adds it to new shells).
+$dotnet = (Get-Command dotnet -ErrorAction SilentlyContinue).Source
+if (-not $dotnet) {
+    $candidate = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
+    if (Test-Path $candidate) { $dotnet = $candidate }
+}
+if (-not $dotnet) {
+    throw 'dotnet not found. Install the .NET SDK or open a shell where dotnet is on PATH.'
+}
+
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $versionFile = Join-Path $projectRoot 'ProjectSettings\ProjectVersion.txt'
 if (-not (Test-Path $versionFile)) {
@@ -74,5 +84,5 @@ $referenceXml
 $csprojPath = Join-Path $buildDir 'CompileCheck.csproj'
 Set-Content -Path $csprojPath -Value $csproj -Encoding UTF8
 
-dotnet build $csprojPath -v q --nologo
+& $dotnet build $csprojPath -v q --nologo
 exit $LASTEXITCODE
