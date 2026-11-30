@@ -2,28 +2,35 @@
 
 Virtual-O converts an OCAD orienteering map into a `map.bundle` that a Unity game can load:
 Phase 0 inspects the OCAD file, Phase 1 georeferences it, downloads a real DTM, rasterises
-terrain classes and packages the bundle. The build tooling is plain Node.js ESM scripts and
-works; the Unity importer and the game do not exist yet.
+terrain classes and packages the bundle, and the Unity importer turns that bundle into a
+playable terrain. The build tooling is plain Node.js ESM scripts; the Unity project lives at
+the repository root and the importer runs in the Editor.
 
 ## Project facts
 
 - **Stack:** Node.js 20+ (tested on 24), plain ESM scripts in `tools/phase0` and
   `tools/phase1`, no framework. `ocad2geojson` (AGPL-3.0) for OCAD ingestion and
-  `@resvg/resvg-js` for the SVG/PNG drape. MkDocs Material for the documentation.
+  `@resvg/resvg-js` for the SVG/PNG drape. Unity 6.3 (`6000.3.26f1`) with the Universal
+  Render Pipeline 17.3.0 for the game. MkDocs Material for the documentation.
 - **Runs on:** Windows with PowerShell from the repository root (`npm.cmd`,
   `powershell -ExecutionPolicy Bypass -File …`); any OS with Node.js 20+ for the tooling.
+  Unity `6000.3.26f1` is installed at `C:\Program Files\Unity\Hub\Editor\`.
 - **Data:** `.ocd` files in `data/input/`, verified anchors and CRS overrides in
   `data/georeferencing/`, generated output and bundles in ignored `data/out/`, backups in
-  `Backups/`. Terrain comes from the public ICGC, IGN and Kartverket services; there is no
-  database.
-- **Checks:** `./tasks.ps1 -Check` runs the MkDocs strict build and `npm ci`; `npm test` and
-  `npm run lint` run only when the scripts exist (they do not yet). The Unity compile check
-  applies once a Unity project exists.
+  `Backups/`. The imported Unity assets live in ignored `Assets/VirtualO/Generated/` and are
+  rebuilt from the bundle by the importer. Terrain comes from the public ICGC, IGN and
+  Kartverket services; there is no database.
+- **Checks:** `./tasks.ps1 -Check` runs the MkDocs strict build, `npm ci` and, because the
+  Unity project exists, `tools/compile-check.ps1`; `npm test` and `npm run lint` run only
+  when the scripts exist (they do not yet). The compile check reads `Library/`, so Unity must
+  have opened the project at least once on that machine.
 - **Deployed:** only the documentation site, through GitHub Actions. No app is deployed.
-- **Known limitations:** no Unity importer, project or chosen version; terrain providers for
-  three CRS only; OCAD 9 and older rejected; terrain classes are provisional and carry no
-  movement rules; Kartverket supports one tile per run; the AGPL `ocad2geojson` dependency is
-  unresolved for any public service.
+- **Known limitations:** the Can Camps scene is verified numerically, not yet walked
+  visually; `vectors/objects.geojson` is not imported as geometry; the terrain is a single
+  Unity Terrain with no chunking or LOD; terrain providers cover three CRS only; OCAD 9 and
+  older are rejected; terrain classes are provisional and carry no movement rules;
+  Kartverket supports one tile per run; the AGPL `ocad2geojson` dependency is unresolved for
+  any public service.
 
 ## Language rules
 
@@ -255,8 +262,11 @@ how to rebuild or copy it, and the machine-specific traps. Read it before improv
 
 ## Unity-specific rules
 
-- **Engine:** no Unity project exists yet and the version is not chosen. Record the exact
-  version here when the project is created, before any scene or asset work.
+- **Engine:** Unity 6.3 (`6000.3.26f1`) with the Universal Render Pipeline 17.3.0, project at
+  the repository root. Installed at `C:\Program Files\Unity\Hub\Editor\6000.3.26f1\`.
+- **Batch mode:** `Unity.exe` is a GUI-subsystem executable, so PowerShell does not wait for
+  it and `$LASTEXITCODE` stays empty. Use `Start-Process -Wait -PassThru` and pass `-logFile`
+  an absolute path under `%TEMP%`.
 - **Open the Editor** for scene, prefab and asset work. If MCP tools are unavailable, ask
   the user to open the project instead of editing serialized YAML by hand.
 - **Never hand-edit `.meta` files.** Let Unity generate them and commit them with the asset.

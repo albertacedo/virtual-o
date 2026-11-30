@@ -244,7 +244,8 @@ npm.cmd run build-bundle -- "data/out/mapa Esprint llinars-converted" "data/out/
 ```
 
 The bundle contains the heightmap, its metadata, georeferenced OCAD vectors, the map
-drape and `manifest.json`. Terrain classes and the Unity importer are still pending.
+drape, the class raster and `manifest.json`. The Unity importer that consumes it lives at
+the repository root; see [Architecture](architecture.md#unity-integration-implemented).
 
 The drape is cropped to the OCAD object bounds, not to the symbol extents that the
 exporter uses for its viewBox. Without that crop the PNG carries a margin that does not
@@ -356,7 +357,7 @@ and left 618,394 unclassified because no mapped terrain symbol covered them. Unm
 symbols (including contour lines, which are represented by the DTM) are not guessed. The
 classification describes map symbols only; it does not define movement speeds or game
 rules. `build-bundle` verifies grid alignment and byte count, then places the class raster
-under `terrain/`. Unity import remains future work.
+under `terrain/`. The Unity importer samples that raster for movement and blocking.
 
 The Can Camps legend resolves the white-area question: its `Bosc` entry is a white swatch,
 so blank cells inside the mapped area mean runnable forest, not unknown terrain. The

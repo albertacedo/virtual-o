@@ -4,7 +4,8 @@
 
 1. **Unity importer shipped, visual verification pending** — `map.bundle` loads into a
    playable Unity 6.3/URP terrain (Can Camps); the scene still needs to be opened and walked
-   through, and the vectors are not yet imported as geometry.\n2. **Three terrain providers only** — ICGC/Catalonia, IGN/France and one Kartverket tile.
+   through, and the vectors are not yet imported as geometry.
+2. **Three terrain providers only** — ICGC/Catalonia, IGN/France and one Kartverket tile.
    A map from another country, or a multi-tile Norwegian map, stops the pipeline.
 3. **Terrain classes are provisional** — they describe map symbols, not movement speeds.
    Nothing in the bundle says how fast a forest or a marsh is.

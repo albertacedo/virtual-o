@@ -1,15 +1,15 @@
 # Virtual-O
 
 Virtual-O turns an OCAD orienteering map into a 3D world a game engine can load. This
-repository holds the offline build tooling: it reads an OCAD file, georeferences it,
+repository holds the offline build tooling — it reads an OCAD file, georeferences it,
 downloads a real terrain model, classifies the map symbols into terrain classes and writes a
-`map.bundle` for the future Unity game. Phase 0 and Phase 1 are implemented; the Unity
-importer is not.
+`map.bundle` — and the Unity project that loads that bundle into a playable first-person
+world. Phase 0, Phase 1 and the Unity importer are implemented.
 
 !!! info "Status"
-    Working as of **2026-11-29**: a resumable command can build terrain bundles from supported
-    OCAD maps when georeferencing and terrain inputs are available, including a white-forest
-    footprint mask and a drape aligned with the raster grid. Everything else is tracked in
+    Working as of **2026-11-30**: a resumable command builds terrain bundles from supported
+    OCAD maps, and the Unity 6.3/URP importer turns the Can Camps bundle into a playable
+    terrain with terrain-driven movement. Everything else is tracked in
     [Status](status.md).
 
 ## What it does
@@ -22,13 +22,18 @@ importer is not.
    and filters meridian lines, detached legends and the white forest around them.
 4. Builds a validated `map.bundle` with a manifest, heightmap, vectors, drape, class raster
    and legend.
+5. Imports the bundle in Unity: builds the terrain and its drape, stores the class raster for
+   gameplay lookups and spawns a first-person walker whose speed depends on the terrain class.
 
 ## How to run it
 
-1. Install the prerequisites: Node.js 20+ and, for the docs, `python -m pip install -r requirements.txt`.
+1. Install the prerequisites: Node.js 20+, Unity 6000.3.26f1 and, for the docs,
+   `python -m pip install -r requirements.txt`.
 2. Build a bundle: `npm.cmd run build-map -- "data/input/<map>.ocd"`. See
    [Phase 0 handoff](phase0-handoff.md) for the individual stages and the manual inputs.
-3. Preview the documentation with `./tasks.ps1 -Serve` and open <http://127.0.0.1:8000>.
+3. Open the repository root as a Unity project and run **Virtual-O > Import map.bundle…**,
+   then press Play.
+4. Preview the documentation with `./tasks.ps1 -Serve` and open <http://127.0.0.1:8000>.
 
 ## Where to start
 
@@ -51,13 +56,14 @@ importer is not.
 | Core | ✅ Resumable OCAD-to-bundle pipeline with terrain classes, white-forest mask and aligned drape |
 | Tests | ✅ Project checks pass |
 | Documentation | ✅ Current: architecture, glossary, roadmap and session notes have no placeholders |
-| Unity | ❌ Importer not started; no Unity project or version yet |
+| Unity | ✅ Unity 6.3 (6000.3.26f1) + URP 17.3.0 importer; Can Camps terrain verified numerically, visual walk-through pending |
 | Release | ❌ Nothing tagged; `package.json` is at 0.1.0 |
 
 ## Stack
 
 - Node.js 20+ (tested on Node.js 24).
-- OCAD/GeoJSON conversion with `ocad2geojson`; Unity importer not implemented yet.
+- OCAD/GeoJSON conversion with `ocad2geojson`.
+- Unity 6.3 (6000.3.26f1) with the Universal Render Pipeline 17.3.0.
 - Local GeoTIFF/Float32 terrain bundles under ignored `data/out/`.
 - Documentation deployed with GitHub Actions.
 
@@ -65,10 +71,12 @@ importer is not.
 
 ```text
 virtual-o/
+├── Assets/      Unity project: runtime, editor importer and generated content
+├── data/        source .ocd maps, georeferencing and ignored bundle output
 ├── docs/        this documentation (MkDocs)
 ├── scripts/     session, backup and release helpers
-├── tools/       project-specific checks and hooks
-└── ...          the project's own code
+├── tools/       OCAD pipeline (phase0, phase1) and project checks
+└── ...          Unity packages and project settings
 ```
 
 ## Session protocol
