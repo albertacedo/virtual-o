@@ -47,8 +47,15 @@ Then copy or restore the paths in `backup.targets` from the other machine.
   OpenOrienteering Mapper 0.9.6 bundle under `tools/mapper/`; use it to open the legacy
   map and save a working copy as OCAD 12 before running Phase 0. The bundle is local and
   is not part of a fresh clone.
-- **Trap** — what happens and how to avoid it.
-- **Trap** — what happens and how to avoid it.
+- PowerShell blocks `.ps1` files on a default policy. Run the scripts with
+  `powershell -ExecutionPolicy Bypass -File scripts/session-start.ps1`, and call `npm.cmd`
+  instead of `npm`, which is also blocked.
+- The repository lives under OneDrive. Long runs write into `data/out/`; let OneDrive
+  finish syncing before you copy a bundle or close the machine, or a partially synced file
+  ends up in the next backup.
+- The ICGC WCS gateway rewrites the documented coverage name. `coverage=icc:met5` arrives
+  as an unknown coverage, so the downloader requests `icc:met` and records the resolved name
+  in `terrain.asc.request.json`. Do not "fix" the name back.
 
 ## Secrets
 

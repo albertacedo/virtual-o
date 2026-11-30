@@ -37,6 +37,9 @@ Do not tag every session. Tag when the tag means something.
 
 ## Releases
 
+There are no releases yet. `package.json` is at `0.1.0`, but nothing has been tagged: the
+pipeline is not installable by a user until the Unity importer exists.
+
 | Version | Date | Summary | Notes |
 |---|---|---|---|
-| v0.1.0 | YYYY-MM-DD | First usable version | Link |
+| — | — | No release yet | — |

@@ -1,43 +1,121 @@
 # Architecture
 
-One paragraph: the shape of the system and the main design decision.
+Virtual-O is two programs that share one contract. An offline Node.js build tool turns an
+OCAD orienteering map into a `map.bundle` directory; a future Unity game loads that bundle
+into a playable 3D world. The build tool never depends on Unity, and Unity never reads an
+OCAD file. Everything that needs human judgement — georeferencing, choosing a terrain
+source, converting a legacy OCAD edition — happens in the build tool and is written to JSON
+so the run can be repeated.
 
 ## Flow
 
 ```text
-entry point
-  └─ step
-      └─ step
+build-map.mjs
+  ├─ phase 0 · inspect.mjs             .ocd → report, symbols, vectors, drape
+  ├─ phase 0 · georeference.mjs        local metres → a projected CRS (verified anchor)
+  ├─ phase 0 · apply-crs-override.mjs  preserved coordinates + verified CRS only
+  ├─ phase 1 · resolve-terrain-source  CRS → provider and dataset
+  ├─ phase 1 · download-*-dtm          provider → GeoTIFF or ArcGrid for the extent
+  ├─ phase 1 · prepare-dtm             raster → Float32 heightmap + metadata
+  ├─ phase 1 · rasterize-classes       vectors on the DTM grid → one class ID per cell
+  └─ phase 1 · build-bundle            validate CRS, grid and coverage → map.bundle
 ```
+
+Every stage is an npm script that reads files written by the previous one and writes its
+own output, so a run can pause for missing information and resume later, and each stage can
+be run on its own. `build-map.mjs` is the orchestrator; the individual commands are
+documented in [Phase 0 handoff](phase0-handoff.md).
 
 ## Files
 
 | File | Responsibility |
 |---|---|
-| `path/to/file` | What it owns. |
-| `path/to/file` | What it owns. |
+| `tools/phase0/inspect.mjs` | Reads OCAD with `ocad2geojson` and writes `info.json`, `report.md`, `symbols.json`, `symbols.csv`, `objects.geojson`, `objects-local.geojson`, `map.svg` and `map.png`. Crops the drape to the object bounds. |
+| `tools/phase0/georeference.mjs` | Applies a verified anchor — a point known in local metres and in projected metres — and writes `objects-georeferenced.geojson` plus `georeference.json`. |
+| `tools/phase0/apply-crs-override.mjs` | Records a verified CRS for a map whose projected coordinates are preserved but whose OCAD CRS catalog and code are empty. |
+| `tools/phase1/resolve-terrain-source.mjs` | Maps a CRS to a provider (`EPSG:25831 → ICGC`, `EPSG:27572 → IGN`, `EPSG:32632 → Kartverket`) and writes `terrain-source.json`. Refuses an unknown CRS instead of guessing. |
+| `tools/phase1/download-icgc-dtm.mjs` | Requests the ICGC WCS ArcGrid for the map extent, snapped outward to the ICGC 5 m grid. |
+| `tools/phase1/download-ign-dtm.mjs` | Requests the IGN Géoplateforme GeoTIFF for the map extent. |
+| `tools/phase1/download-kartverket-dtm.mjs` | Requests one 1 km Kartverket WCS tile. |
+| `tools/phase1/prepare-dtm.mjs` | Parses tiled LZW and uncompressed strip GeoTIFF, and ArcGrid, into `heightmap.bin`, `heightmap.pgm` and `metadata.json`. |
+| `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table and the geometric filters (meridian grid, detached legend, white-forest footprint); writes `classes.bin`, `legend.json`, `metadata.json` and `map-area.bin`. |
+| `tools/phase1/build-bundle.mjs` | Validates CRS compatibility, class-grid alignment and DTM coverage, then assembles `map.bundle` and its `manifest.json`. |
+| `tools/phase1/build-map.mjs` | Orchestrates the stages, enforces the resume and reuse rules, and stops with an explanation when human input is missing. |
 
 ## Data
 
-Where the data lives, its format, what is generated vs. committed, and what must be
-backed up (see [Backup](backup.md)).
+| Path | In Git? | Contents |
+|---|---|---|
+| `data/input/` | yes | Source `.ocd` maps. |
+| `data/georeferencing/` | yes | Verified anchors and CRS overrides, one JSON file per map. |
+| `data/out/` | **no** | Ingest output, DTM sources, prepared heightmaps, class rasters, previews and `map.bundle` directories. Generated, backed up separately. |
+| `Backups/` | **no** | `scripts/backup.ps1` copies, with a manifest. See [Backup](backup.md). |
+| `tools/mapper/` | **no** | Local OpenOrienteering Mapper bundle used to convert OCAD 9 and older. See [Moving to another machine](handover.md). |
+
+Nothing is stored in a database. The terrain rasters are downloaded per map and kept under
+the ignored output directory; only the small georeferencing JSON files are committed.
+
+## The `map.bundle` contract
+
+```text
+map.bundle/
+  manifest.json            version, source hash, CRS, origin, extent, limitations
+  height/heightmap.bin     Float32, row-major, rows north to south
+  height/metadata.json     grid, resolution, origin, CRS, elevation range
+  vectors/objects.geojson  OCAD objects in the map's projected CRS, metres
+  drape/map.png            map rendering, cropped to the object bounds
+  terrain/classes.bin      unsigned 8-bit class ID per DTM cell
+  terrain/legend.json      class names, colours, symbol mapping, priorities, counts
+  terrain/metadata.json    class grid, mask counts, detection rules
+```
+
+The bundle is version 1. `manifest.json` records the source file hash, the CRS, the local
+origin, the projected extent, the heightmap encoding and the known limitations. The vectors
+keep projected metres; the game uses local coordinates — x east, z south from the
+north-west map origin — as described in the manifest.
+
+## Unity integration (planned)
+
+There is no Unity project in this repository yet and the Unity version is not chosen. This
+is the intended shape, not an implemented one:
+
+1. Import `manifest.json` first and reject an unknown `bundleVersion` or an unsupported grid
+   instead of failing halfway through the scene.
+2. Build the terrain from `height/heightmap.bin` using the grid width, height and resolution
+   in `height/metadata.json`, with the manifest origin as the world origin.
+3. Use `drape/map.png` as the ground texture and `terrain/classes.bin` as a per-cell data
+   texture for materials and gameplay lookups.
+4. Instantiate vector features from `vectors/objects.geojson` — roads, walls, buildings,
+   cliffs — through the symbol mapping, so lines and points are real objects, not paint.
+5. Read terrain classes for movement rules; never derive gameplay from the drape colours.
+
+Open before the importer is built: Unity version and project location, terrain versus a
+custom mesh, chunking and LOD, and how trees are generated. Each of those closes a door and
+needs an ADR in [Decisions](decisions/index.md) first.
 
 ## Extension points
 
 | I want to add… | Touch these files |
 |---|---|
-| Feature | `file`, `file` |
-| Feature | `file`, `file` |
+| A country or terrain provider | `resolve-terrain-source.mjs` (CRS table), a new `download-*-dtm.mjs`, the provider branch in `build-map.mjs`, and `prepare-dtm.mjs` if the format is new. |
+| A map symbol or a class | The class and symbol tables in `rasterize-classes.mjs`; `legend.json` is generated. |
+| A bundle layer | `build-bundle.mjs`, `manifest.json` and the bundle version. |
+| A validation rule | `build-bundle.mjs` for cross-stage checks, or the producing stage's `metadata.json`. |
 
 ## Constraints
 
-- Platform and version.
-- External APIs and rate limits.
-- What the project explicitly does not do.
+- Node.js 20 or newer (tested on 24). There is no GDAL, GDAL binding or Python raster stack:
+  GeoTIFF, LZW and ArcGrid are parsed in JavaScript.
+- `ocad2geojson` is AGPL-3.0 and reads only OCAD 10, 11, 12 and 2018. Older maps are
+  converted with the local OpenOrienteering Mapper bundle before Phase 0.
+- Terrain providers are public services with their own coverage, formats and quirks: the ICGC
+  gateway rewrites `coverage=icc:met5`, and Kartverket serves one 1 km tile per request.
+- The tooling is offline and local. Output lands in ignored `data/out/`; there is no server,
+  no upload endpoint and no database.
 
 ## Decisions
 
-The full list lives in [Decisions](decisions/index.md). The ones that shape the current
-architecture:
-
-- **Decision** — why, and what was rejected.
+No ADR records the bundle contract or the provider rules yet; they currently live in
+[Phase 0 handoff](phase0-handoff.md) and the session notes. The first Unity work should
+record the contract as an ADR before code depends on it. The full list is in
+[Decisions](decisions/index.md).

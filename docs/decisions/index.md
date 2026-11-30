@@ -27,4 +27,4 @@ Do not write an ADR for a naming choice or a local refactor.
 
 | # | Decision | Status | Date |
 |---|---|---|---|
-| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted | YYYY-MM-DD |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted | 2026-11-25 |

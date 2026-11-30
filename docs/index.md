@@ -1,6 +1,10 @@
 # Virtual-O
 
-One paragraph: what this project is, who it is for, and what problem it solves.
+Virtual-O turns an OCAD orienteering map into a 3D world a game engine can load. This
+repository holds the offline build tooling: it reads an OCAD file, georeferences it,
+downloads a real terrain model, classifies the map symbols into terrain classes and writes a
+`map.bundle` for the future Unity game. Phase 0 and Phase 1 are implemented; the Unity
+importer is not.
 
 !!! info "Status"
     Working as of **2026-11-29**: a resumable command can build terrain bundles from supported
@@ -10,13 +14,20 @@ One paragraph: what this project is, who it is for, and what problem it solves.
 
 ## What it does
 
-1. Capability.
-2. Capability.
+1. Ingests an OCAD 10/12/2018 map and reports its format, georeferencing, extent and symbols,
+   with vectors, an SVG rendering and a drape PNG.
+2. Georeferences the map with a verified anchor or CRS override, then selects the terrain
+   provider from the CRS (ICGC, IGN or Kartverket) and downloads the DTM for the extent.
+3. Prepares a Float32 heightmap, rasterises the map symbols into one terrain class per cell,
+   and filters meridian lines, detached legends and the white forest around them.
+4. Builds a validated `map.bundle` with a manifest, heightmap, vectors, drape, class raster
+   and legend.
 
 ## How to run it
 
-1. Install the prerequisites: `python -m pip install -r requirements.txt`.
-2. Start the project with its own command: `<command>`.
+1. Install the prerequisites: Node.js 20+ and, for the docs, `python -m pip install -r requirements.txt`.
+2. Build a bundle: `npm.cmd run build-map -- "data/input/<map>.ocd"`. See
+   [Phase 0 handoff](phase0-handoff.md) for the individual stages and the manual inputs.
 3. Preview the documentation with `./tasks.ps1 -Serve` and open <http://127.0.0.1:8000>.
 
 ## Where to start
@@ -39,8 +50,9 @@ One paragraph: what this project is, who it is for, and what problem it solves.
 |---|---|
 | Core | ✅ Resumable OCAD-to-bundle pipeline with terrain classes, white-forest mask and aligned drape |
 | Tests | ✅ Project checks pass |
-| Documentation | ⚠️ Architecture placeholders remain |
-| Release | ❌ |
+| Documentation | ✅ Current: architecture, glossary, roadmap and session notes have no placeholders |
+| Unity | ❌ Importer not started; no Unity project or version yet |
+| Release | ❌ Nothing tagged; `package.json` is at 0.1.0 |
 
 ## Stack
 

@@ -5,8 +5,27 @@ the domain and the docs, it belongs here. Do not explain a term twice: link to t
 
 | Term | Meaning | Where it lives |
 |---|---|---|
-| **Term** | What it means in this project, not the dictionary definition. | `path/to/file` |
-| **Term** | What it means. | `path/to/file` |
+| **OCAD** | The orienteering map editor and its `.ocd` file format. The pipeline input; `ocad2geojson` reads editions 10, 11, 12 and 2018. | `data/input/` |
+| **ISOM / ISSprOM** | The IOF map standards whose symbol numbers the classification uses — ISOM for foot orienteering, ISSprOM for sprint. | `rasterize-classes.mjs` |
+| **Phase 0** | Ingestion and inspection: read OCAD, check georeferencing, export vectors, symbols and the drape. | `tools/phase0/` |
+| **Phase 1** | Terrain and packaging: elevation raster to heightmap, symbols to classes, everything into a `map.bundle`. | `tools/phase1/` |
+| **map.bundle** | The directory the Unity game loads. The only contract between the build tooling and the game. | `build-bundle.mjs` |
+| **Drape** | The rendered map image (`drape/map.png`) laid over the terrain grid, cropped to the object bounds so it matches the raster cells. | `inspect.mjs` |
+| **DTM** | Digital terrain model: a bare-earth elevation raster at a fixed resolution, the source of the heightmap. | `prepare-dtm.mjs` |
+| **Heightmap** | The prepared elevations: Float32, row-major, rows north to south, one value per DTM cell. | `height/heightmap.bin` |
+| **Georeferencing** | Assigning a CRS and an anchor so local map metres become projected coordinates that can meet terrain data. | `georeference.mjs` |
+| **Anchor** | A point known both in local metres (`x`, `z`) and in projected metres (`easting`, `northing`). The anchor is the only thing that places the map on the Earth. | `data/georeferencing/` |
+| **Verified CRS override** | A checked EPSG code recorded for a map that preserves projected coordinates but has no CRS in its OCAD metadata (Bugeat). | `apply-crs-override.mjs` |
+| **Local coordinates** | Metres from the map's north-west corner: x east, z south. The frame the bundle and the game use. | `inspect.mjs` |
+| **Terrain class** | One of the IDs in `classes.bin`: open land, forest, water, road, cliff, building… A provisional symbol classification, not a movement rule. | `terrain/legend.json` |
+| **Class raster** | One unsigned byte per DTM cell in `terrain/classes.bin`, on exactly the same grid as the heightmap. | `rasterize-classes.mjs` |
+| **Symbol mapping** | The table that turns OCAD symbol codes into terrain classes, with a priority for overlaps. | `rasterize-classes.mjs` |
+| **forest_runnable** | Class 29: white map areas inside the map footprint, which the Can Camps legend identifies as `Bosc` (runnable forest). | `terrain/legend.json` |
+| **Map footprint** | The closed coverage of non-text map objects with a 30 m closing radius. It bounds where the white-forest fill is allowed. | `map-area.bin` |
+| **Map furniture** | Non-terrain material on the sheet: meridian grid lines, the detached legend panel, captions and the paper margin. | `rasterize-classes.mjs` |
+| **Meridian grid** | Repeated, regularly spaced near-vertical map-grid lines; detected geometrically and excluded, never by colour or symbol code. | `rasterize-classes.mjs` |
+| **Legend panel** | A detached legend identified by a title (`Llegenda`, `Legend`, `Leyenda`…); its samples and captions are excluded with it. | `rasterize-classes.mjs` |
+| **Terrain provider** | The public service selected by CRS to supply the DTM: ICGC (Catalonia), IGN (France) or Kartverket (Norway). | `resolve-terrain-source.mjs` |
 
 ## Naming rules
 

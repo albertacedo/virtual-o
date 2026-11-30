@@ -1,15 +1,29 @@
 # AGENTS.md — Virtual-O
 
-One paragraph: what the project is, the stack, and what state it is in.
+Virtual-O converts an OCAD orienteering map into a `map.bundle` that a Unity game can load:
+Phase 0 inspects the OCAD file, Phase 1 georeferences it, downloads a real DTM, rasterises
+terrain classes and packages the bundle. The build tooling is plain Node.js ESM scripts and
+works; the Unity importer and the game do not exist yet.
 
 ## Project facts
 
-- **Stack:** language / framework / engine and exact version.
-- **Runs on:** OS, from the entry point or command.
-- **Data:** database / files / external API and where they live.
-- **Checks:** `./tasks.ps1 -Check` (docs, build, tests, lint, Unity compile).
-- **Deployed:** where the app or site runs.
-- **Known limitations:** what does not exist yet. Say it instead of letting the agent guess.
+- **Stack:** Node.js 20+ (tested on 24), plain ESM scripts in `tools/phase0` and
+  `tools/phase1`, no framework. `ocad2geojson` (AGPL-3.0) for OCAD ingestion and
+  `@resvg/resvg-js` for the SVG/PNG drape. MkDocs Material for the documentation.
+- **Runs on:** Windows with PowerShell from the repository root (`npm.cmd`,
+  `powershell -ExecutionPolicy Bypass -File …`); any OS with Node.js 20+ for the tooling.
+- **Data:** `.ocd` files in `data/input/`, verified anchors and CRS overrides in
+  `data/georeferencing/`, generated output and bundles in ignored `data/out/`, backups in
+  `Backups/`. Terrain comes from the public ICGC, IGN and Kartverket services; there is no
+  database.
+- **Checks:** `./tasks.ps1 -Check` runs the MkDocs strict build and `npm ci`; `npm test` and
+  `npm run lint` run only when the scripts exist (they do not yet). The Unity compile check
+  applies once a Unity project exists.
+- **Deployed:** only the documentation site, through GitHub Actions. No app is deployed.
+- **Known limitations:** no Unity importer, project or chosen version; terrain providers for
+  three CRS only; OCAD 9 and older rejected; terrain classes are provisional and carry no
+  movement rules; Kartverket supports one tile per run; the AGPL `ocad2geojson` dependency is
+  unresolved for any public service.
 
 ## Language rules
 
@@ -61,7 +75,8 @@ an end. Do not skip the start or the end because the change looks small.
 
 Triggered by the first message of the session, even if it is only "hola".
 
-1. Bring the repository up to date: `powershell -File scripts/session-start.ps1`.
+1. Bring the repository up to date:
+   `powershell -ExecutionPolicy Bypass -File scripts/session-start.ps1`.
    If the pull would collide with local changes, stop and ask; never discard work.
 2. Read, in this order:
    - `docs/status.md` — the only source of truth for pending work.
@@ -124,7 +139,7 @@ Triggered by the user saying we are done: *"ja està"*, *"fins aquí"*, *"tanque
 6. **Build the docs:** `python -m mkdocs build --strict`. Fix every warning; a broken link
    is a red build.
 7. **Commit code and docs together**, then push:
-   `powershell -File scripts/session-end.ps1 -Message "Session YYYY-MM-DD: <summary>"`.
+   `powershell -ExecutionPolicy Bypass -File scripts/session-end.ps1 -Message "Session YYYY-MM-DD: <summary>"`.
 8. **Publish:** automatic with the GitHub Actions workflow; otherwise
    `python -m mkdocs gh-deploy --force`.
 9. **Prepare the skills for the next session.** Look at the next 1-2 items and decide what
@@ -240,7 +255,8 @@ how to rebuild or copy it, and the machine-specific traps. Read it before improv
 
 ## Unity-specific rules
 
-- **Engine:** Unity `<version>`. Ask the user for the exact version and record it here.
+- **Engine:** no Unity project exists yet and the version is not chosen. Record the exact
+  version here when the project is created, before any scene or asset work.
 - **Open the Editor** for scene, prefab and asset work. If MCP tools are unavailable, ask
   the user to open the project instead of editing serialized YAML by hand.
 - **Never hand-edit `.meta` files.** Let Unity generate them and commit them with the asset.

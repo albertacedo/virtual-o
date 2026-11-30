@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-29** (session closed: white-forest mask and drape aligned)_
+_Last updated: **2026-11-30** (session closed: documentation placeholders replaced)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -21,10 +21,6 @@ of every session and updated at the end — see
 
 - [ ] Continue Phase 1: implement the Unity importer and export the first playable Unity terrain.
 - [ ] Review the Can Camps white-forest preview pack and tighten the footprint if the user finds edge artifacts or white areas that should not be forest.
-
-### Housekeeping
-
-- [ ] Replace the remaining documentation placeholders with the actual Virtual-O architecture and Unity integration plan.
 
 ## Done
 
@@ -49,6 +45,7 @@ of every session and updated at the end — see
 - [x] Added the Can Camps Catalonia `.ocd`, verified its extent and used symbols, and georeferenced it to EPSG:25831 from the AP-7/C-16 anchor.
 - [x] Converted `Bugeat Nord.ocd` from OCAD 9 to OCAD 12/2018 and validated its extent and symbols.
 - [x] Confirmed `Bugeat Nord` as France / EPSG:27572 from its preserved projected coordinates and the Bugeat location.
+- [x] Replaced the documentation placeholders with the real architecture, flow, `map.bundle` contract and planned Unity integration; filled the glossary, roadmap, index, handover and the bootstrap session note, and removed the invented release row.
 
 ## How to update this page
 
