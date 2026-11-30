@@ -269,6 +269,9 @@ how to rebuild or copy it, and the machine-specific traps. Read it before improv
   an absolute path under `%TEMP%`.
 - **Open the Editor** for scene, prefab and asset work. If MCP tools are unavailable, ask
   the user to open the project instead of editing serialized YAML by hand.
+- **Input:** the project uses the Input System package only (`activeInputHandler: 1`). Read
+  input through `Keyboard.current` and `Mouse.current`; do not reintroduce `Input.GetAxis`
+  or Input Manager axes, which Unity 6 marks as deprecated.
 - **Never hand-edit `.meta` files.** Let Unity generate them and commit them with the asset.
 - **Never hand-edit `.unity`, `.prefab`, `.asset`, `.controller` or `.anim` YAML** unless
   there is no alternative and the user explicitly asks. Serialized YAML has GUIDs,

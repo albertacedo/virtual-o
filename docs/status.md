@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-30** (Unity 6.3 importer and first playable Can Camps terrain)_
+_Last updated: **2026-11-30** (Unity importer pulled to this machine, Input System and console warnings fixed)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -54,6 +54,10 @@ of every session and updated at the end — see
 - [x] Replaced the documentation placeholders with the real architecture, flow, `map.bundle` contract and planned Unity integration; filled the glossary, roadmap, index, handover and the bootstrap session note, and removed the invented release row.
 - [x] Reviewed the Can Camps white-forest preview pack (`data/out/previews/can-camps/`) at full resolution and on zoomed north-west and southern crops: the fill stays inside the mask, the paper margin and legend stay unclassified, and no boundary leak was found; the footprint stays unchanged.
 - [x] Created the Unity 6.3 (6000.3.26f1) project at the repository root with URP 17.3.0; wrote the bundle reader (`MiniJson`, `MapBundle`), terrain builder, `TerrainClassRules`, `BundleWorld` and a first-person walker; imported the Can Camps `map.bundle` into `Assets/VirtualO/Generated/` (terrain 6440.7 × 3406.9 m, drape 4096 × 2167, 1289 × 683 class grid at 5 m) and verified it numerically in batch mode. Visual verification (open the scene and press Play) is still pending.
+- [x] Stopped versioning `Assets/VirtualO/Generated/` after finding that a literal `\n` broke its `.gitignore` line, and updated `AGENTS.md`, the index, roadmap, handover, releases and phase-0 handoff to describe the Unity 6.3 project instead of a project without one.
+- [x] Rebuilt the Can Camps `map.bundle` on this machine with the current pipeline (ICGC DTM 72.93–297.54 m) and re-imported it: the first attempt failed `VerifyScene` because the local bundle still carried the old 4096 × 2280 drape. The rebuilt bundle verifies with the cropped 4096 × 2167 drape.
+- [x] Fixed the two Unity console warnings: the walker now uses the Input System package (`com.unity.inputsystem` 1.20.1, `activeInputHandler: 1`, no legacy Input Manager), and Burst editor compilation is off on this machine because Windows Smart App Control blocks its generated DLLs.
+- [x] Made `tasks.ps1 -Check` green on this machine: the MkDocs 2 notice no longer fails `--strict`, and the Unity compile check finds `dotnet` outside `PATH`.
 
 ## How to update this page
 

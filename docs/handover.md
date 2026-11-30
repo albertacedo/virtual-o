@@ -66,6 +66,16 @@ Then copy or restore the paths in `backup.targets` from the other machine, insta
   immediately and `$LASTEXITCODE` stays empty. Wrap it in `Start-Process -Wait -PassThru`
   and write the log to an absolute path, e.g.
   `Start-Process -FilePath $unity -Wait -PassThru -ArgumentList '-batchmode','-nographics','-projectPath',$root,'-executeMethod','VirtualO.EditorTools.ProjectSetup.ImportAndVerify','-logFile',$log,'-quit'`.
+- **Burst and Smart App Control.** Windows Smart App Control (or WDAC) blocks the unsigned
+  DLLs the Burst compiler generates in `Library/BurstCache/JIT`, and the Editor warns
+  "Burst could not load … because it was blocked by a Windows code integrity policy". The
+  project has no Burst jobs, so the fix here is to turn compilation off per machine
+  (**Jobs > Burst > Enable Compilation**, stored in `EditorPrefs` as `BurstCompilation`).
+  The `UNITY_BURST_DISABLE_COMPILATION` environment variable is not a substitute: it logs
+  its own warning on every domain reload. Disabling Smart App Control makes Burst work but
+  cannot be undone without resetting Windows.
+- The first import of a scene does not reopen automatically. Open
+  `Assets/VirtualO/Generated/<map>/<map>.unity` from the Project window.
 - The ICGC WCS gateway rewrites the documented coverage name. `coverage=icc:met5` arrives
   as an unknown coverage, so the downloader requests `icc:met` and records the resolved name
   in `terrain.asc.request.json`. Do not "fix" the name back.

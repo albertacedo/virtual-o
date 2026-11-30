@@ -96,7 +96,11 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
 
 Runtime code lives in `Assets/VirtualO/Runtime/` (`MiniJson`, `MapBundle`, `TerrainClassRules`,
 `BundleWorld`, `FirstPersonWalker`); Editor code in `Assets/VirtualO/Editor/` (`BundleImporter`,
-`ProjectSetup`, `UrpSetup`). The bundle contract is recorded as
+`ProjectSetup`, `UrpSetup`). The walker reads the keyboard and mouse through the **Input System
+package** (`com.unity.inputsystem`, `activeInputHandler: 1`, no legacy Input Manager): WASD or
+arrows to move, mouse to look, Space to jump and Esc to release the cursor.
+`ProjectSetup.UseInputSystem` installs the package and switches the backend on a new machine.
+The bundle contract is recorded as
 [ADR 0002](decisions/0002-map-bundle-is-the-unity-importer-contract.md) and the project
 placement as [ADR 0003](decisions/0003-unity-project-at-the-repository-root-with-urp.md).
 
