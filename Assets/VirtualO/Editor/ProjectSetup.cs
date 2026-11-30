@@ -94,29 +94,31 @@ namespace VirtualO.EditorTools
             Check(Mathf.Abs(terrain.transform.position.y - bundle.MinElevation) < 1f,
                 $"terrain base is {terrain.transform.position.y:0.00} m, bundle minimum is {bundle.MinElevation:0.00} m");
             var range = bundle.MaxElevation - bundle.MinElevation;
-            Check(Mathf.Abs(data.size.y - range) < 1f, $"terrain height is {data.size.y:0.00} m, bundle range is {range:0.00} m");
+            Check(Mathf.Abs(data.size.y - range * BundleImporter.ElevationScale) < 2f,
+                $"terrain height is {data.size.y:0.00} m, the bundle range is {range:0.00} m x{BundleImporter.ElevationScale:0.##}");
 
-            // The terrain must cover the map extent, not be mirrored north or off the world.
+            // The world is local metres: the terrain spans x 0..width and z -height..0.
             var terrainPosition = terrain.transform.position;
-            var mapSouth = (float)(bundle.MapNorth - bundle.MapHeight);
-            Check(Mathf.Abs(terrainPosition.x - (float)bundle.MapWest) < 0.5f,
-                $"terrain starts at x {terrainPosition.x:0.0} m, the map west edge is {(float)bundle.MapWest:0.0} m");
-            Check(Mathf.Abs(terrainPosition.z - mapSouth) < 0.5f,
-                $"terrain starts at z {terrainPosition.z:0.0} m, the map south edge is {mapSouth:0.0} m");
+            Check(Mathf.Abs(terrainPosition.x) < 0.5f,
+                $"terrain starts at x {terrainPosition.x:0.0} m, the local origin is 0");
+            Check(Mathf.Abs(terrainPosition.z + (float)bundle.MapHeight) < 0.5f,
+                $"terrain starts at z {terrainPosition.z:0.0} m, the map south edge is {-(float)bundle.MapHeight:0.0} m");
             Check(terrain.materialTemplate != null, "the terrain has no material template");
             Check(terrain.materialTemplate.shader.name.Contains("Terrain"),
                 $"the terrain material uses the {terrain.materialTemplate.shader.name} shader");
 
             // A heightmap flipped north-south still passes every size check, so compare a few
-            // points with the bundle: the terrain has to match the drape and the class raster.
+            // points with the bundle: the terrain has to match the class raster underfoot.
+            var scale = BundleImporter.ElevationScale;
             foreach (var (east, north) in new[] { (0.30f, 0.40f), (0.60f, 0.60f), (0.50f, 0.85f) })
             {
-                var sample = new Vector3((float)(bundle.MapWest + bundle.MapWidth * east), 0f,
+                var projected = new Vector3((float)(bundle.MapWest + bundle.MapWidth * east), 0f,
                     (float)(bundle.MapNorth - bundle.MapHeight * north));
-                var expected = bundle.HeightAt(sample);
-                var actual = terrain.SampleHeight(sample) + terrainPosition.y;
-                Check(Mathf.Abs(actual - expected) < 5f,
-                    $"terrain height at {sample.x:0}, {sample.z:0} is {actual:0.00} m, the bundle says {expected:0.00} m");
+                var local = new Vector3((float)(bundle.MapWidth * east), 0f, -(float)(bundle.MapHeight * north));
+                var expected = terrainPosition.y + (bundle.HeightAt(projected) - terrainPosition.y) * scale;
+                var actual = terrain.SampleHeight(local) + terrainPosition.y;
+                Check(Mathf.Abs(actual - expected) < 5f * scale,
+                    $"terrain height at {local.x:0}, {local.z:0} is {actual:0.00} m, the bundle says {expected:0.00} m");
             }
 
             var heights = data.GetHeights(0, 0, data.heightmapResolution, data.heightmapResolution);
@@ -130,13 +132,12 @@ namespace VirtualO.EditorTools
             Check(low > -0.01f && high < 1.01f, $"normalised heights span {low:0.00}-{high:0.00}");
 
             var layers = data.terrainLayers;
-            Check(layers != null && layers.Length == 1 && layers[0].diffuseTexture != null, "the terrain has no drape layer");
-            var drape = layers[0].diffuseTexture;
-            Check(drape.width == 4096, $"drape width is {drape.width} px");
-            var drapeAspect = (float)drape.width / drape.height;
-            var mapAspect = (float)(bundle.MapWidth / bundle.MapHeight);
-            Check(Mathf.Abs(drapeAspect - mapAspect) < 0.01f,
-                $"drape aspect {drapeAspect:0.000} does not match the map {mapAspect:0.000}");
+            Check(layers != null && layers.Length == 1 && layers[0].diffuseTexture != null, "the terrain has no ground layer");
+            var groundTexture = layers[0].diffuseTexture;
+            var expectedWidth = Mathf.RoundToInt((float)(bundle.MapWidth / bundle.CellSize));
+            var expectedHeight = Mathf.RoundToInt((float)(bundle.MapHeight / bundle.CellSize));
+            Check(Mathf.Abs(groundTexture.width - expectedWidth) <= 1 && Mathf.Abs(groundTexture.height - expectedHeight) <= 1,
+                $"the ground texture is {groundTexture.width}x{groundTexture.height} px, the map extent is {expectedWidth}x{expectedHeight} cells");
 
             var world = UnityEngine.Object.FindFirstObjectByType<BundleWorld>();
             Check(world != null, "the scene has no BundleWorld");
@@ -173,7 +174,7 @@ namespace VirtualO.EditorTools
             Check(UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline != null, "no render pipeline is assigned");
 
             Debug.Log($"Virtual-O: verify ok — {bundle.Width}x{bundle.Height} grid at {bundle.CellSize} m, " +
-                      $"drape {layers[0].diffuseTexture.width}x{layers[0].diffuseTexture.height} px, " +
+                      $"ground {groundTexture.width}x{groundTexture.height} px, " +
                       $"terrain {data.size.x:0.0}x{data.size.z:0.0} m, elevation {terrain.transform.position.y:0.00}-" +
                       $"{terrain.transform.position.y + data.size.y:0.00} m, spawn on {className}, scene {scenePath}");
         }

@@ -19,6 +19,12 @@ namespace VirtualO.EditorTools
         const int AlphamapResolution = 512;
         const string GeneratedRoot = "Assets/VirtualO/Generated";
 
+        /// <summary>
+        /// Vertical exaggeration of the terrain. Orienteering maps are read at a glance and their
+        /// real relief is too gentle to feel while walking; raise or lower this to taste.
+        /// </summary>
+        public const float ElevationScale = 2.5f;
+
         [MenuItem("Virtual-O/Import map.bundle…")]
         public static void ImportFromDialog()
         {
@@ -43,9 +49,9 @@ namespace VirtualO.EditorTools
 
             var name = AssetName(bundle.SourceFile, bundle.Directory);
             var folder = PrepareFolder(name);
-            var drape = CreateDrape(bundle, folder);
+            var ground = CreateClassDrape(bundle, folder);
             var classes = CreateClassTexture(bundle, folder);
-            var data = CreateTerrainData(bundle, folder, drape, out var min, out var max);
+            var data = CreateTerrainData(bundle, folder, ground, out var min, out var max);
             var scene = CreateScene(bundle, folder, data, classes, min, max, name);
 
             AssetDatabase.SaveAssets();
@@ -54,25 +60,37 @@ namespace VirtualO.EditorTools
             return scene;
         }
 
-        static Texture2D CreateDrape(MapBundle bundle, string folder)
+        /// <summary>
+        /// The ground texture: flat colours per terrain class, sampled with the same ClassAt the
+        /// walker uses, on the map extent. It is far more readable underfoot than the OCAD drape,
+        /// which stays in the bundle for a future textured layer.
+        /// </summary>
+        static Texture2D CreateClassDrape(MapBundle bundle, string folder)
         {
-            var source = Path.Combine(bundle.Directory, "drape", "map.png");
-            if (!File.Exists(source)) throw new FileNotFoundException("The bundle has no drape/map.png.", source);
-            var path = $"{folder}/drape.png";
-            File.Copy(source, path, true);
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
-            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
-            importer.textureType = TextureImporterType.Default;
-            importer.mipmapEnabled = true;
-            importer.wrapMode = TextureWrapMode.Clamp;
-            importer.filterMode = FilterMode.Trilinear;
-            importer.anisoLevel = 4;
-            importer.maxTextureSize = 4096;
-            importer.npotScale = TextureImporterNPOTScale.None;
-            importer.textureCompression = TextureImporterCompression.CompressedHQ;
-            importer.SaveAndReimport();
-            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-            if (texture == null) throw new InvalidDataException($"Could not import {path}");
+            if (!bundle.HasClasses) return null;
+            var width = Mathf.Max(1, Mathf.RoundToInt((float)(bundle.MapWidth / bundle.CellSize)));
+            var height = Mathf.Max(1, Mathf.RoundToInt((float)(bundle.MapHeight / bundle.CellSize)));
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, true, false)
+            {
+                name = "classes-color",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                anisoLevel = 4,
+            };
+            var pixels = new Color32[width * height];
+            for (var row = 0; row < height; row++)
+            {
+                // Texture row 0 is the southern edge, so this walks north over the map.
+                var northing = bundle.MapNorth - bundle.MapHeight + (row + 0.5f) / height * bundle.MapHeight;
+                for (var column = 0; column < width; column++)
+                {
+                    var easting = bundle.MapWest + (column + 0.5f) / width * bundle.MapWidth;
+                    pixels[row * width + column] = bundle.ClassColors[bundle.ClassAt(new Vector3((float)easting, 0f, (float)northing))];
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(true, false);
+            AssetDatabase.CreateAsset(texture, $"{folder}/classes-color.asset");
             return texture;
         }
 
@@ -91,7 +109,7 @@ namespace VirtualO.EditorTools
             return texture;
         }
 
-        static TerrainData CreateTerrainData(MapBundle bundle, string folder, Texture2D drape, out float min, out float max)
+        static TerrainData CreateTerrainData(MapBundle bundle, string folder, Texture2D ground, out float min, out float max)
         {
             var heights = ResampleHeights(bundle, HeightmapResolution, out min, out max);
             var range = Mathf.Max(max - min, 0.01f);
@@ -100,20 +118,21 @@ namespace VirtualO.EditorTools
             {
                 heightmapResolution = HeightmapResolution,
                 alphamapResolution = AlphamapResolution,
-                size = new Vector3((float)bundle.MapWidth, range, (float)bundle.MapHeight),
+                size = new Vector3((float)bundle.MapWidth, range * ElevationScale, (float)bundle.MapHeight),
                 name = "terrain",
             };
             data.SetHeights(0, 0, heights);
 
             var layer = new TerrainLayer
             {
-                name = "drape",
-                diffuseTexture = drape,
+                name = "classes",
+                diffuseTexture = ground,
+                maskMapTexture = CreateTerrainMask(folder),
                 tileSize = new Vector2((float)bundle.MapWidth, (float)bundle.MapHeight),
                 smoothness = 0f,
                 metallic = 0f,
             };
-            AssetDatabase.CreateAsset(layer, $"{folder}/drape.terrainlayer");
+            AssetDatabase.CreateAsset(layer, $"{folder}/ground.terrainlayer");
             data.terrainLayers = new[] { layer };
 
             var alphamaps = new float[AlphamapResolution, AlphamapResolution, 1];
@@ -124,6 +143,28 @@ namespace VirtualO.EditorTools
 
             AssetDatabase.CreateAsset(data, $"{folder}/terrain.asset");
             return data;
+        }
+
+        /// <summary>
+        /// URP Terrain/Lit reads metallic (R), ambient occlusion (G), height (B) and smoothness (A)
+        /// from the layer mask. With no mask the shader samples white and the ground turns into a
+        /// mirror, so this one is matte, fully lit and flat.
+        /// </summary>
+        static Texture2D CreateTerrainMask(string folder)
+        {
+            var mask = new Texture2D(4, 4, TextureFormat.RGBA32, false, true)
+            {
+                name = "terrain-mask",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+            var pixels = new Color32[16];
+            for (var index = 0; index < pixels.Length; index++)
+                pixels[index] = new Color32(0, 255, 0, 0);
+            mask.SetPixels32(pixels);
+            mask.Apply(false, false);
+            AssetDatabase.CreateAsset(mask, $"{folder}/terrain-mask.asset");
+            return mask;
         }
 
         /// <summary>
@@ -146,13 +187,16 @@ namespace VirtualO.EditorTools
 
             var terrainObject = new GameObject("Terrain");
             terrainObject.transform.SetParent(root, false);
-            // Unity grows a terrain from its transform towards +X and +Z, and world z is the
-            // projected northing, so the transform sits on the south-west corner of the map.
-            terrainObject.transform.position = new Vector3(
-                (float)bundle.MapWest, min, (float)(bundle.MapNorth - bundle.MapHeight));
+            // The world is local metres from the map's north-west corner: x east, z south as a
+            // negative northing. Unity grows a terrain from its transform towards +X and +Z, so
+            // the transform sits on the south-west corner and the map spans z = -MapHeight..0.
+            terrainObject.transform.position = new Vector3(0f, min, (float)-bundle.MapHeight);
             var terrain = terrainObject.AddComponent<Terrain>();
             terrain.terrainData = data;
             terrain.materialTemplate = CreateTerrainMaterial(folder);
+            // The default pixel error makes distant patches crack and flicker at this extent.
+            terrain.heightmapPixelError = 1f;
+            terrain.drawInstanced = true;
             var collider = terrainObject.GetComponent<TerrainCollider>();
             if (collider == null) collider = terrainObject.AddComponent<TerrainCollider>();
             collider.terrainData = data;
@@ -161,7 +205,8 @@ namespace VirtualO.EditorTools
             worldObject.transform.SetParent(root, false);
             var world = worldObject.AddComponent<BundleWorld>();
             world.classTexture = classes;
-            world.classOrigin = new Vector3((float)bundle.ClassWest, 0f, (float)bundle.ClassNorth);
+            world.classOrigin = new Vector3(
+                (float)(bundle.ClassWest - bundle.MapWest), 0f, (float)(bundle.ClassNorth - bundle.MapNorth));
             world.cellSize = bundle.CellSize;
             world.classNames = bundle.ClassNames;
             world.Cache();
@@ -171,11 +216,12 @@ namespace VirtualO.EditorTools
                 0f,
                 (float)(bundle.MapNorth - bundle.MapHeight * 0.5));
             if (!bundle.TryFindWalkable(centre, 1000f, out var spawn)) spawn = centre;
-            var ground = terrain.SampleHeight(new Vector3(spawn.x, 0f, spawn.z)) + terrainObject.transform.position.y;
+            var local = new Vector3(spawn.x - (float)bundle.MapWest, 0f, spawn.z - (float)bundle.MapNorth);
+            var ground = terrain.SampleHeight(local) + terrainObject.transform.position.y;
 
             var player = new GameObject("Player");
             player.transform.SetParent(root, false);
-            player.transform.position = new Vector3(spawn.x, ground + 0.1f, spawn.z);
+            player.transform.position = new Vector3(local.x, ground + 0.1f, local.z);
             player.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
             var controller = player.AddComponent<CharacterController>();
             controller.height = 1.8f;
@@ -190,7 +236,7 @@ namespace VirtualO.EditorTools
             var camera = viewObject.AddComponent<Camera>();
             camera.tag = "MainCamera";
             camera.nearClipPlane = 0.1f;
-            camera.farClipPlane = 6000f;
+            camera.farClipPlane = 8000f;
             camera.fieldOfView = 70f;
             viewObject.AddComponent<AudioListener>();
 
@@ -203,24 +249,24 @@ namespace VirtualO.EditorTools
             sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
             var light = sun.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.1f;
+            light.intensity = 0.75f;
             light.shadows = LightShadows.Soft;
 
             RenderSettings.skybox = null;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.65f, 0.72f, 0.82f);
-            RenderSettings.ambientEquatorColor = new Color(0.5f, 0.5f, 0.48f);
-            RenderSettings.ambientGroundColor = new Color(0.28f, 0.26f, 0.24f);
+            RenderSettings.ambientSkyColor = new Color(0.38f, 0.42f, 0.5f);
+            RenderSettings.ambientEquatorColor = new Color(0.32f, 0.32f, 0.3f);
+            RenderSettings.ambientGroundColor = new Color(0.18f, 0.17f, 0.15f);
 
             var scenePath = $"{folder}/{name}.unity";
             EditorSceneManager.SaveScene(scene, scenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(scenePath, true) };
 
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                "Virtual-O: {0}\n  extent {1:0.0} x {2:0.0} m, elevation {3:0.00}-{4:0.00} m\n  grid {5} x {6} at {7:0.0} m ({8} classes)\n  spawn {9:0.0}, {10:0.0} on {11}\n  scene {12}",
+                "Virtual-O: {0}\n  extent {1:0.0} x {2:0.0} m, elevation {3:0.00}-{4:0.00} m x{13:0.##}\n  grid {5} x {6} at {7:0.0} m ({8} classes)\n  spawn {9:0.0}, {10:0.0} on {11}\n  scene {12}",
                 bundle.SourceFile, bundle.MapWidth, bundle.MapHeight, min, max,
                 bundle.Width, bundle.Height, bundle.CellSize, classes != null ? bundle.ClassNames.Length : 0,
-                spawn.x, spawn.z, bundle.ClassName(bundle.ClassAt(spawn)), scenePath));
+                local.x, local.z, bundle.ClassName(bundle.ClassAt(spawn)), scenePath, ElevationScale));
             return scenePath;
         }
 
@@ -236,7 +282,8 @@ namespace VirtualO.EditorTools
             max = float.MinValue;
             for (var y = 0; y < resolution; y++)
             {
-                // Terrain heightmap row 0 is the south edge; world z is the projected northing.
+                // Terrain heightmap row 0 is the southern edge; the terrain spans z = -Height..0,
+                // so this row maps back to the bundle's northing from south to north.
                 var northing = bundle.MapNorth - bundle.MapHeight + (y + 0.5f) / resolution * (float)bundle.MapHeight;
                 var sourceRow = (float)((bundle.ClassNorth - northing) / bundle.CellSize) - 0.5f;
                 for (var x = 0; x < resolution; x++)

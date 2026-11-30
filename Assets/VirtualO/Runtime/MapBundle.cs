@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using UnityEngine;
 
@@ -38,6 +39,9 @@ namespace VirtualO
         public float MaxElevation;
         public readonly string[] ClassNames = new string[256];
 
+        /// <summary>Colour of each class ID, read from terrain/legend.json; grey when unknown.</summary>
+        public readonly Color32[] ClassColors = new Color32[256];
+
         public bool HasClasses => Classes != null;
 
         public static MapBundle Load(string directory)
@@ -47,6 +51,8 @@ namespace VirtualO
                 Directory = Path.GetFullPath(directory),
                 Name = new DirectoryInfo(Path.GetFullPath(directory)).Name,
             };
+            for (var index = 0; index < bundle.ClassColors.Length; index++)
+                bundle.ClassColors[index] = new Color32(119, 119, 119, 255);
             var manifest = ReadObject(Path.Combine(bundle.Directory, "manifest.json"));
             bundle.BundleVersion = (int)Number(manifest, "bundleVersion", 0);
             if (bundle.BundleVersion != 1)
@@ -99,7 +105,10 @@ namespace VirtualO
                         if (item == null) continue;
                         var id = (int)Number(item, "id", -1);
                         if (id >= 0 && id < bundle.ClassNames.Length)
+                        {
                             bundle.ClassNames[id] = Text(item, "name", "unclassified");
+                            bundle.ClassColors[id] = ParseColor(Text(item, "color", ""), bundle.ClassColors[id]);
+                        }
                     }
                 }
             }
@@ -112,7 +121,7 @@ namespace VirtualO
             return string.IsNullOrEmpty(ClassNames[id]) ? "unclassified" : ClassNames[id];
         }
 
-        /// <summary>Class ID at a world position (x east, z south from the north-west origin).</summary>
+        /// <summary>Class ID at a projected position (x easting, z northing).</summary>
         public int ClassAt(Vector3 world)
         {
             if (Classes == null) return 0;
@@ -122,7 +131,7 @@ namespace VirtualO
             return Classes[row * Width + column];
         }
 
-        /// <summary>Bilinear elevation in metres at a world position; NaN outside the grid.</summary>
+        /// <summary>Bilinear elevation in metres at a projected position (x easting, z northing).</summary>
         public float HeightAt(Vector3 world)
         {
             var column = (float)((world.x - ClassWest) / CellSize) - 0.5f;
@@ -206,5 +215,17 @@ namespace VirtualO
 
         static string Text(Dictionary<string, object> source, string key, string fallback) =>
             source != null && source.TryGetValue(key, out var value) && value is string text ? text : fallback;
+
+        /// <summary>Reads "#rrggbb" or "#rrggbbaa"; anything else keeps the fallback.</summary>
+        static Color32 ParseColor(string hex, Color32 fallback)
+        {
+            if (string.IsNullOrEmpty(hex)) return fallback;
+            var digits = hex.TrimStart('#');
+            if (digits.Length != 6 && digits.Length != 8) return fallback;
+            if (!uint.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value)) return fallback;
+            return digits.Length == 6
+                ? new Color32((byte)((value >> 16) & 0xFF), (byte)((value >> 8) & 0xFF), (byte)(value & 0xFF), 255)
+                : new Color32((byte)((value >> 24) & 0xFF), (byte)((value >> 16) & 0xFF), (byte)((value >> 8) & 0xFF), (byte)(value & 0xFF));
+        }
     }
 }

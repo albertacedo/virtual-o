@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-30** (terrain placement, height orientation and terrain material fixed after the first Play test)_
+_Last updated: **2026-11-30** (second Play test: relief, grounding and a rasterised ground)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -20,7 +20,7 @@ of every session and updated at the end — see
 ### Later
 
 - [ ] Visual verification of the generated Can Camps scene: open the Unity project and press Play, then confirm movement, class speeds and blocking.
-- [ ] Move the Unity world to the manifest origin (local metres) so positions near 4.6 million metres stop losing float precision; the importer and `BundleWorld` currently use the projected easting and northing directly.
+- [ ] Decide the final elevation scale: the importer now exaggerates the DTM by `BundleImporter.ElevationScale` (2.5×) so the relief reads at eye height; tune or replace with real-world heights after play-testing.
 - [ ] Import the bundle's `vectors/objects.geojson` into the Unity scene (roads, walls, buildings, cliffs).
 - [ ] Decide between Unity Terrain and a custom mesh with chunks and LOD for the final game terrain (ADR).
 - [ ] Move the provisional terrain-class movement rules (`TerrainClassRules`) into versioned bundle data.
@@ -60,6 +60,7 @@ of every session and updated at the end — see
 - [x] Fixed the two Unity console warnings: the walker now uses the Input System package (`com.unity.inputsystem` 1.20.1, `activeInputHandler: 1`, no legacy Input Manager), and Burst editor compilation is off on this machine because Windows Smart App Control blocks its generated DLLs.
 - [x] Made `tasks.ps1 -Check` green on this machine: the MkDocs 2 notice no longer fails `--strict`, and the Unity compile check finds `dotnet` outside `PATH`.
 - [x] Fixed the two faults the first Play test exposed: the terrain was placed a full map height north of the map (Unity grows terrain towards +Z) and its heights were mirrored north-south, so the character spawned outside the collider and fell; the terrain also had no material template, which drew the ground magenta. The importer now puts the transform on the south-west corner, resamples the rows from south to north and assigns an explicit URP terrain material. `MapBundle.HeightAt` and four new `VerifyScene` checks (position, heights against the bundle, material shader, player over a `TerrainCollider`) would have caught it; verified in batch and with a rendered frame (zero magenta pixels).
+- [x] Second Play test: the terrain relief read as too gentle, the walker felt stuck and the mountains flickered and could be seen through when moving. The world is now placed in local metres (origin at the north-west corner), so float precision stops ruining the motion and the terrain LOD; the DTM is exaggerated by `BundleImporter.ElevationScale` (2.5×) and the terrain geometry uses a 1 px heightmap error. The ground is now a rasterised class-colour texture (1288 × 681 px, sampled with the same `ClassAt` the walker uses) instead of the OCAD photo, and the URP terrain layer gets a matte mask map so the ground is no longer mirror-bright. Verified with a batch `ImportAndVerify` (green) and a rendered frame (zero magenta pixels).
 
 ## How to update this page
 

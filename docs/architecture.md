@@ -71,12 +71,12 @@ map.bundle/
 
 The bundle is version 1. `manifest.json` records the source file hash, the CRS, the local
 origin, the projected extent, the heightmap encoding and the known limitations. The vectors
-keep projected metres. The Unity importer feeds those projected metres straight into the
-world: `x` is the easting, `z` the northing, so the southern edge of the map has the smaller
-`z` and row 0 of every grid is the northern row. The manifest also describes the same axes as
-local metres from the north-west corner; the importer does not subtract that origin yet, so
-positions near 4.6 million metres lose roughly half a metre of float precision (see
-[Status](status.md)).
+keep projected metres. The Unity importer now places the world in **local** metres from the
+north-west corner: `x` is the easting minus the map origin, `z` the northing minus the map
+origin, so the map spans `x = 0..MapWidth` and `z = -MapHeight..0` and positions keep
+their float precision. The bundle still records the projected extent; only the Unity side
+applies the offset. `BundleImporter.ElevationScale` (2.5×) exaggerates the DTM in the
+same step.
 
 ## Unity integration (implemented)
 
@@ -91,15 +91,20 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    heights resampled from the DTM grid, which may extend a few metres beyond the map. Unity
    grows a terrain from its transform towards +X and +Z and numbers its heightmap rows from
    the southern edge, so the transform sits on the south-west corner,
-   `(MapWest, min, MapNorth - MapHeight)`, and the resampler walks the bundle rows from south
-   to north. The terrain also gets an explicit `Universal Render Pipeline/Terrain/Lit`
-   material: with no template Unity falls back to the built-in terrain shader and draws the
-   ground magenta.
-3. `drape/map.png` is imported as a texture and used as the single Terrain layer over the
-   whole map.
-4. `terrain/classes.bin` is stored as an R8 texture (1289 × 683 for Can Camps) and sampled
-   by `BundleWorld` for gameplay lookups; movement speed and blocking come from
-   `TerrainClassRules`, never from drape colours.
+   `(0, min, -MapHeight)` in **local** metres (x east, z south from the north-west
+   corner), and the resampler walks the bundle rows from south to north. Heights are
+   multiplied by `BundleImporter.ElevationScale` (2.5×) so the relief reads at eye height.
+   The terrain also gets an explicit `Universal Render Pipeline/Terrain/Lit` material and a
+   matte mask map: without a template Unity falls back to the built-in terrain shader and
+   draws the ground magenta, and without a mask the shader samples white and the ground
+   turns into a mirror. The terrain geometry uses a 1 px heightmap pixel error so the
+   patches do not crack when the camera moves.
+3. `drape/map.png` is still in the bundle, but the importer now builds the ground texture
+   from `terrain/classes.bin` and the legend colours (1288 × 681 px for Can Camps, sampled
+   with the same `ClassAt` the walker uses), so the ground reads as the rasterised terrain
+   classes instead of the OCAD photo. The R8 `classes` texture (1289 × 683) is still
+   sampled by `BundleWorld` for gameplay lookups; movement speed and blocking come from
+   `TerrainClassRules`, never from ground colours.
 5. The player is a `CharacterController` whose speed and passability depend on the class
    under the player; the spawn picks a classified, walkable cell (a footpath today).
 
