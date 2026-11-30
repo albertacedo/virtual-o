@@ -11,6 +11,7 @@ and what is still pending.
 | 2026-11-26 | [Automate Can Camps terrain bundle](2026-11-26-can-camps-automation.md) | `2b4a387`, `2151b96`, `2848a5a` | One-command pipeline, meridian and external legend filtering |
 | 2026-11-29 | [Can Camps white forest and drape alignment](2026-11-29-can-camps-white-forest.md) | `baf2e5b`, `fab5f49`, `5453215`, `e80e6fc`, `565ffb1` | ICGC WCS automation, white `Bosc` footprint mask and aligned drape |
 | 2026-11-30 | [Unity importer and first playable terrain](2026-11-30-unity-importer.md) | (this session) | Unity 6.3/URP project, bundle importer, Can Camps terrain verified |
+| 2026-11-30 | [Unity Play test fixes](2026-11-30-unity-playtest.md) | `ea9a5bf`, `d7d8de7` | Terrain placement, heights, material, local coordinates, rasterised ground |
 
 ## Naming convention
 

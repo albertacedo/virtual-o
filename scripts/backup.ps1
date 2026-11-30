@@ -39,6 +39,7 @@ $manifest.Add("# Backup $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')")
 $manifest.Add('')
 
 $failed = 0
+$missing = 0
 foreach ($entry in $lines) {
     $relative = $entry.Trim()
     $source = if ([System.IO.Path]::IsPathRooted($relative)) { $relative } else { Join-Path $root $relative }
@@ -46,7 +47,7 @@ foreach ($entry in $lines) {
     if (-not (Test-Path $source)) {
         Write-Warning "Missing: $relative"
         $manifest.Add("MISSING $relative")
-        $failed++
+        $missing++
         continue
     }
 
@@ -73,6 +74,7 @@ foreach ($entry in $lines) {
 }
 
 $manifest.Add('')
+$manifest.Add("Missing: $missing")
 $manifest.Add("Failed: $failed")
 Set-Content -Path (Join-Path $Destination 'manifest.txt') -Value $manifest -Encoding UTF8
 
