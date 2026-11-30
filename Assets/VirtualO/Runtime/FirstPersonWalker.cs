@@ -60,7 +60,10 @@ namespace VirtualO
 
             var speed = SpeedAt(transform.position) * speedMultiplier;
             var target = transform.position + direction.normalized * probeDistance;
-            if (speed > 0f && !IsWalkable(target)) speed = 0f;
+            // Only block when the cell underfoot is passable; allow an escape speed out of
+            // blocked cells even when the probe (ahead) still lands in a blocked cell.
+            var underfootBlocked = world != null && TerrainClassRules.IsBlocked(world.ClassNameAt(transform.position));
+            if (speed > 0f && !underfootBlocked && !IsWalkable(target)) speed = 0f;
 
             if (controller.isGrounded)
             {
@@ -92,22 +95,26 @@ namespace VirtualO
         {
             if (world == null) return fallbackSpeed;
             var rule = TerrainClassRules.For(world.ClassNameAt(position));
-            return rule.Blocked ? 0f : rule.Speed;
+            // Keep a small escape speed inside blocked cells so the player can walk out.
+            if (rule.Blocked) return 1.0f;
+            return rule.Speed;
         }
 
         bool IsWalkable(Vector3 position) => world == null || world.IsWalkable(position);
 
-    void OnGUI()
-    {
-        if (world == null) return;
-        var className = world.ClassNameAt(transform.position);
-        var baseSpeed = TerrainClassRules.For(className);
-        var speed = baseSpeed.Blocked ? 0f : baseSpeed.Speed * speedMultiplier;
-        var rect = new Rect(10f, 10f, 320f, 60f);
-        GUI.Box(rect, "");
-        GUI.Label(new Rect(16f, 14f, 300f, 20f), $"Material: {className}");
-        GUI.Label(new Rect(16f, 34f, 300f, 20f), $"Speed: {speed:0.0} m/s (base {baseSpeed.Speed:0.0}, x{speedMultiplier:0.##})");
-    }
+        void OnGUI()
+        {
+            if (world == null) return;
+            var className = world.ClassNameAt(transform.position);
+            var baseSpeed = TerrainClassRules.For(className);
+            // Blocked cells keep the small escape speed that SpeedAt returns.
+            var speed = (baseSpeed.Blocked ? 1f : baseSpeed.Speed) * speedMultiplier;
+            var rect = new Rect(10f, 10f, 320f, 60f);
+            GUI.Box(rect, "");
+            GUI.Label(new Rect(16f, 14f, 300f, 20f), $"Material: {className}");
+            GUI.Label(new Rect(16f, 34f, 300f, 20f),
+                $"Speed: {speed:0.0} m/s (base {(baseSpeed.Blocked ? 1f : baseSpeed.Speed):0.0}, x{speedMultiplier:0.##})");
+        }
 
         void SetCursorLocked(bool locked)
         {
