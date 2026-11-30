@@ -1,0 +1,187 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace VirtualO
+{
+    /// <summary>
+    /// Reader for the version 1 map.bundle written by the Virtual-O Node pipeline.
+    /// Grids are row-major with row 0 at the north edge, matching the bundle contract.
+    /// </summary>
+    public sealed class MapBundle
+    {
+        public string Directory;
+        public string Name;
+        public string SourceFile;
+        public int BundleVersion;
+        public string Crs;
+
+        /// <summary>North-west corner of the map drape, in projected metres.</summary>
+        public double MapWest;
+        public double MapNorth;
+        public double MapWidth;
+        public double MapHeight;
+
+        /// <summary>Grid shared by the heightmap and the class raster.</summary>
+        public int Width;
+        public int Height;
+        public float CellSize;
+        public float[] Heights;
+        public byte[] Classes;
+
+        /// <summary>North-west corner of the grid, in projected metres.</summary>
+        public double ClassWest;
+        public double ClassNorth;
+
+        public float MinElevation;
+        public float MaxElevation;
+        public readonly string[] ClassNames = new string[256];
+
+        public bool HasClasses => Classes != null;
+
+        public static MapBundle Load(string directory)
+        {
+            var bundle = new MapBundle
+            {
+                Directory = Path.GetFullPath(directory),
+                Name = new DirectoryInfo(Path.GetFullPath(directory)).Name,
+            };
+            var manifest = ReadObject(Path.Combine(bundle.Directory, "manifest.json"));
+            bundle.BundleVersion = (int)Number(manifest, "bundleVersion", 0);
+            if (bundle.BundleVersion != 1)
+                throw new InvalidDataException($"Unsupported bundleVersion {bundle.BundleVersion}; this importer reads version 1.");
+
+            var source = Object(manifest, "source");
+            bundle.SourceFile = Text(source, "file", "");
+            var crs = Object(manifest, "crs");
+            if (crs != null)
+            {
+                var catalog = Text(crs, "catalog", "EPSG");
+                bundle.Crs = $"{catalog}:{(int)Number(crs, "code", 0)}";
+            }
+
+            var origin = Object(manifest, "origin");
+            var map = Object(manifest, "map");
+            bundle.MapWest = Number(origin, "easting", 0);
+            bundle.MapNorth = Number(origin, "northing", 0);
+            bundle.MapWidth = Number(map, "width", 0);
+            bundle.MapHeight = Number(map, "height", 0);
+
+            var height = Object(manifest, "height");
+            var heightMetadata = ReadObject(Path.Combine(bundle.Directory, Text(height, "metadata", "height/metadata.json")));
+            bundle.Width = (int)Number(heightMetadata, "width", 0);
+            bundle.Height = (int)Number(heightMetadata, "height", 0);
+            bundle.CellSize = (float)Number(heightMetadata, "resolution", 0);
+            bundle.MinElevation = (float)Number(heightMetadata, "minimumElevation", 0);
+            bundle.MaxElevation = (float)Number(heightMetadata, "maximumElevation", 0);
+            var gridOrigin = Object(heightMetadata, "origin");
+            bundle.ClassWest = Number(gridOrigin, "easting", 0);
+            bundle.ClassNorth = Number(gridOrigin, "northing", 0);
+            if (bundle.Width <= 0 || bundle.Height <= 0 || bundle.CellSize <= 0)
+                throw new InvalidDataException("height/metadata.json has no usable grid.");
+
+            bundle.Heights = ReadFloats(Path.Combine(bundle.Directory, Text(height, "file", "height/heightmap.bin")), bundle.Width * bundle.Height);
+
+            var classes = Object(manifest, "classes");
+            if (classes != null)
+            {
+                var classMetadata = ReadObject(Path.Combine(bundle.Directory, Text(classes, "metadata", "terrain/metadata.json")));
+                if ((int)Number(classMetadata, "width", 0) != bundle.Width || (int)Number(classMetadata, "height", 0) != bundle.Height)
+                    throw new InvalidDataException("The class raster grid does not match the heightmap grid.");
+                bundle.Classes = ReadBytes(Path.Combine(bundle.Directory, Text(classes, "file", "terrain/classes.bin")), bundle.Width * bundle.Height);
+                var legend = ReadObject(Path.Combine(bundle.Directory, Text(classes, "legend", "terrain/legend.json")));
+                if (legend != null && legend.TryGetValue("classes", out var list) && list is List<object> entries)
+                {
+                    foreach (var entry in entries)
+                    {
+                        var item = entry as Dictionary<string, object>;
+                        if (item == null) continue;
+                        var id = (int)Number(item, "id", -1);
+                        if (id >= 0 && id < bundle.ClassNames.Length)
+                            bundle.ClassNames[id] = Text(item, "name", "unclassified");
+                    }
+                }
+            }
+            return bundle;
+        }
+
+        public string ClassName(int id)
+        {
+            if (id < 0 || id >= ClassNames.Length) return "unclassified";
+            return string.IsNullOrEmpty(ClassNames[id]) ? "unclassified" : ClassNames[id];
+        }
+
+        /// <summary>Class ID at a world position (x east, z south from the north-west origin).</summary>
+        public int ClassAt(Vector3 world)
+        {
+            if (Classes == null) return 0;
+            var column = Mathf.FloorToInt((float)((world.x - ClassWest) / CellSize));
+            var row = Mathf.FloorToInt((float)((ClassNorth - world.z) / CellSize));
+            if (column < 0 || column >= Width || row < 0 || row >= Height) return 0;
+            return Classes[row * Width + column];
+        }
+
+        /// <summary>Finds a non-blocked cell near the centre, preferring a classified one.</summary>
+        public bool TryFindWalkable(Vector3 centre, float maxRadius, out Vector3 position)
+        {
+            return TryFind(centre, maxRadius, true, out position) || TryFind(centre, maxRadius, false, out position);
+        }
+
+        bool TryFind(Vector3 centre, float maxRadius, bool requireClassified, out Vector3 position)
+        {
+            const float step = 5f;
+            for (var radius = 0f; radius <= maxRadius; radius += step)
+            {
+                var samples = radius <= 0f ? 1 : Mathf.Max(8, Mathf.CeilToInt(radius / step) * 8);
+                for (var index = 0; index < samples; index++)
+                {
+                    var angle = index * Mathf.PI * 2f / samples;
+                    var candidate = new Vector3(centre.x + Mathf.Cos(angle) * radius, 0f, centre.z + Mathf.Sin(angle) * radius);
+                    var id = ClassAt(candidate);
+                    if (requireClassified && id == 0) continue;
+                    if (TerrainClassRules.IsBlocked(ClassName(id))) continue;
+                    position = candidate;
+                    return true;
+                }
+            }
+            position = centre;
+            return false;
+        }
+
+        static Dictionary<string, object> ReadObject(string path)
+        {
+            if (!File.Exists(path)) throw new FileNotFoundException($"Missing bundle file: {path}", path);
+            return MiniJson.Parse(File.ReadAllText(path)) as Dictionary<string, object>
+                   ?? throw new InvalidDataException($"Expected a JSON object in {path}");
+        }
+
+        static float[] ReadFloats(string path, int count)
+        {
+            var bytes = ReadBytes(path, count * 4);
+            if (!BitConverter.IsLittleEndian)
+                throw new PlatformNotSupportedException("The bundle stores little-endian Float32 heights; this host is big-endian.");
+            var values = new float[count];
+            Buffer.BlockCopy(bytes, 0, values, 0, bytes.Length);
+            return values;
+        }
+
+        static byte[] ReadBytes(string path, int expected)
+        {
+            if (!File.Exists(path)) throw new FileNotFoundException($"Missing bundle file: {path}", path);
+            var bytes = File.ReadAllBytes(path);
+            if (bytes.Length != expected)
+                throw new InvalidDataException($"{Path.GetFileName(path)} has {bytes.Length} bytes, expected {expected}.");
+            return bytes;
+        }
+
+        static Dictionary<string, object> Object(Dictionary<string, object> source, string key) =>
+            source != null && source.TryGetValue(key, out var value) ? value as Dictionary<string, object> : null;
+
+        static double Number(Dictionary<string, object> source, string key, double fallback) =>
+            source != null && source.TryGetValue(key, out var value) && value is double number ? number : fallback;
+
+        static string Text(Dictionary<string, object> source, string key, string fallback) =>
+            source != null && source.TryGetValue(key, out var value) && value is string text ? text : fallback;
+    }
+}

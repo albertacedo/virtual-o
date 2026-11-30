@@ -27,4 +27,4 @@ Do not write an ADR for a naming choice or a local refactor.
 
 | # | Decision | Status | Date |
 |---|---|---|---|
-| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted | 2026-11-25 |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted | 2026-11-25 |\n| [0002](0002-map-bundle-is-the-unity-importer-contract.md) | `map.bundle` is the Unity importer's only input | Accepted | 2026-11-30 |\n| [0003](0003-unity-project-at-the-repository-root-with-urp.md) | Unity project at the repository root with URP | Accepted | 2026-11-30 |

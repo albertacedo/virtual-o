@@ -1,11 +1,11 @@
 # Architecture
 
 Virtual-O is two programs that share one contract. An offline Node.js build tool turns an
-OCAD orienteering map into a `map.bundle` directory; a future Unity game loads that bundle
-into a playable 3D world. The build tool never depends on Unity, and Unity never reads an
-OCAD file. Everything that needs human judgement — georeferencing, choosing a terrain
-source, converting a legacy OCAD edition — happens in the build tool and is written to JSON
-so the run can be repeated.
+OCAD orienteering map into a `map.bundle` directory; a Unity game loads that bundle into a
+playable 3D world. The build tool never depends on Unity, and Unity never reads an OCAD
+file. Everything that needs human judgement — georeferencing, choosing a terrain source,
+converting a legacy OCAD edition — happens in the build tool and is written to JSON so the
+run can be repeated.
 
 ## Flow
 
@@ -74,24 +74,35 @@ origin, the projected extent, the heightmap encoding and the known limitations. 
 keep projected metres; the game uses local coordinates — x east, z south from the
 north-west map origin — as described in the manifest.
 
-## Unity integration (planned)
+## Unity integration (implemented)
 
-There is no Unity project in this repository yet and the Unity version is not chosen. This
-is the intended shape, not an implemented one:
+A Unity project now lives at the repository root (`Assets/`, `Packages/`, `ProjectSettings/`)
+and uses Unity `6000.3.26f1` with the Universal Render Pipeline 17.3.0. The importer is an
+Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything under
+`Assets/VirtualO/Generated/` (gitignored):
 
-1. Import `manifest.json` first and reject an unknown `bundleVersion` or an unsupported grid
-   instead of failing halfway through the scene.
-2. Build the terrain from `height/heightmap.bin` using the grid width, height and resolution
-   in `height/metadata.json`, with the manifest origin as the world origin.
-3. Use `drape/map.png` as the ground texture and `terrain/classes.bin` as a per-cell data
-   texture for materials and gameplay lookups.
-4. Instantiate vector features from `vectors/objects.geojson` — roads, walls, buildings,
-   cliffs — through the symbol mapping, so lines and points are real objects, not paint.
-5. Read terrain classes for movement rules; never derive gameplay from the drape colours.
+1. `manifest.json` is read first; an unknown `bundleVersion` or an unsupported grid aborts
+   the import before any asset is created.
+2. The terrain is built on the **map extent** (6440.7 × 3406.9 m for Can Camps), with
+   heights resampled from the DTM grid, which may extend a few metres beyond the map. The
+   manifest origin is the world origin.
+3. `drape/map.png` is imported as a texture and used as the single Terrain layer over the
+   whole map.
+4. `terrain/classes.bin` is stored as an R8 texture (1289 × 683 for Can Camps) and sampled
+   by `BundleWorld` for gameplay lookups; movement speed and blocking come from
+   `TerrainClassRules`, never from drape colours.
+5. The player is a `CharacterController` whose speed and passability depend on the class
+   under the player; the spawn picks a classified, walkable cell (a footpath today).
 
-Open before the importer is built: Unity version and project location, terrain versus a
-custom mesh, chunking and LOD, and how trees are generated. Each of those closes a door and
-needs an ADR in [Decisions](decisions/index.md) first.
+Runtime code lives in `Assets/VirtualO/Runtime/` (`MiniJson`, `MapBundle`, `TerrainClassRules`,
+`BundleWorld`, `FirstPersonWalker`); Editor code in `Assets/VirtualO/Editor/` (`BundleImporter`,
+`ProjectSetup`, `UrpSetup`). The bundle contract is recorded as
+[ADR 0002](decisions/0002-map-bundle-is-the-unity-importer-contract.md) and the project
+placement as [ADR 0003](decisions/0003-unity-project-at-the-repository-root-with-urp.md).
+
+Still open: Unity Terrain versus a custom mesh with chunks and LOD, chunking/LOD, tree
+generation, importing `vectors/objects.geojson` as real geometry, and moving the movement
+rules into versioned bundle data. Each needs an ADR before it closes a door.
 
 ## Extension points
 
@@ -101,6 +112,7 @@ needs an ADR in [Decisions](decisions/index.md) first.
 | A map symbol or a class | The class and symbol tables in `rasterize-classes.mjs`; `legend.json` is generated. |
 | A bundle layer | `build-bundle.mjs`, `manifest.json` and the bundle version. |
 | A validation rule | `build-bundle.mjs` for cross-stage checks, or the producing stage's `metadata.json`. |
+| A Unity importer feature | `Assets/VirtualO/Editor/BundleImporter.cs` and, if it needs new bundle data, `build-bundle.mjs` plus the bundle version. |
 
 ## Constraints
 
@@ -112,10 +124,13 @@ needs an ADR in [Decisions](decisions/index.md) first.
   gateway rewrites `coverage=icc:met5`, and Kartverket serves one 1 km tile per request.
 - The tooling is offline and local. Output lands in ignored `data/out/`; there is no server,
   no upload endpoint and no database.
+- The Unity importer runs in the Editor and regenerates `Assets/VirtualO/Generated/`; that
+  folder is gitignored, and the scene is never committed.
 
 ## Decisions
 
-No ADR records the bundle contract or the provider rules yet; they currently live in
-[Phase 0 handoff](phase0-handoff.md) and the session notes. The first Unity work should
-record the contract as an ADR before code depends on it. The full list is in
-[Decisions](decisions/index.md).
+The bundle contract and the provider rules currently live in [Phase 0 handoff](phase0-handoff.md)
+and the session notes. The Unity project placement and the bundle-as-contract decision are
+recorded as [ADR 0002](decisions/0002-map-bundle-is-the-unity-importer-contract.md) and
+[ADR 0003](decisions/0003-unity-project-at-the-repository-root-with-urp.md). The full list
+is in [Decisions](decisions/index.md).

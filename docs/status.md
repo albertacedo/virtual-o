@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-11-30** (documentation placeholders replaced and white-forest review closed)_
+_Last updated: **2026-11-30** (Unity 6.3 importer and first playable Can Camps terrain)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -19,7 +19,7 @@ of every session and updated at the end — see
 
 ### Later
 
-- [ ] Continue Phase 1: implement the Unity importer and export the first playable Unity terrain.
+- [ ] Visual verification of the generated Can Camps scene: open the Unity project and press Play, then confirm movement, class speeds and blocking.\n- [ ] Import the bundle's `vectors/objects.geojson` into the Unity scene (roads, walls, buildings, cliffs).\n- [ ] Decide between Unity Terrain and a custom mesh with chunks and LOD for the final game terrain (ADR).\n- [ ] Move the provisional terrain-class movement rules (`TerrainClassRules`) into versioned bundle data.
 
 ## Done
 
@@ -45,7 +45,7 @@ of every session and updated at the end — see
 - [x] Converted `Bugeat Nord.ocd` from OCAD 9 to OCAD 12/2018 and validated its extent and symbols.
 - [x] Confirmed `Bugeat Nord` as France / EPSG:27572 from its preserved projected coordinates and the Bugeat location.
 - [x] Replaced the documentation placeholders with the real architecture, flow, `map.bundle` contract and planned Unity integration; filled the glossary, roadmap, index, handover and the bootstrap session note, and removed the invented release row.
-- [x] Reviewed the Can Camps white-forest preview pack (`data/out/previews/can-camps/`) at full resolution and on zoomed north-west and southern crops: the fill stays inside the mask, the paper margin and legend stay unclassified, and no boundary leak was found; the footprint stays unchanged.
+- [x] Reviewed the Can Camps white-forest preview pack (`data/out/previews/can-camps/`) at full resolution and on zoomed north-west and southern crops: the fill stays inside the mask, the paper margin and legend stay unclassified, and no boundary leak was found; the footprint stays unchanged.\n- [x] Created the Unity 6.3 (6000.3.26f1) project at the repository root with URP 17.3.0; wrote the bundle reader (`MiniJson`, `MapBundle`), terrain builder, `TerrainClassRules`, `BundleWorld` and a first-person walker; imported the Can Camps `map.bundle` into `Assets/VirtualO/Generated/` (terrain 6440.7 × 3406.9 m, drape 4096 × 2167, 1289 × 683 class grid at 5 m) and verified it numerically in batch mode. Visual verification (open the scene and press Play) is still pending.
 
 ## How to update this page
 

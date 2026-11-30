@@ -2,9 +2,9 @@
 
 ## Current gaps
 
-1. **No Unity importer** — the `map.bundle` exists but nothing loads it, so there is no
-   playable world yet. This is the gap between the current state and Phase 1's goal.
-2. **Three terrain providers only** — ICGC/Catalonia, IGN/France and one Kartverket tile.
+1. **Unity importer shipped, visual verification pending** — `map.bundle` loads into a
+   playable Unity 6.3/URP terrain (Can Camps); the scene still needs to be opened and walked
+   through, and the vectors are not yet imported as geometry.\n2. **Three terrain providers only** — ICGC/Catalonia, IGN/France and one Kartverket tile.
    A map from another country, or a multi-tile Norwegian map, stops the pipeline.
 3. **Terrain classes are provisional** — they describe map symbols, not movement speeds.
    Nothing in the bundle says how fast a forest or a marsh is.
@@ -19,7 +19,7 @@ Ordered by value / effort ratio:
 
 | # | What | Why | Effort |
 |---|---|---|---|
-| 1 | Unity importer and the first playable terrain from the Can Camps bundle | Turns the pipeline into something a user can run through; closes Phase 1. | High |
+| 1 | Unity importer and the first playable terrain from the Can Camps bundle | **Done** (Unity 6.3/URP, numerical verification). Visual walk-through and vector import remain. | High |
 | 2 | Generalise terrain selection and add providers beyond the three CRSs | Every map outside Catalonia, France or a Norwegian sample currently stalls. | Mid |
 | 3 | Turn terrain classes into movement rules | The classes exist but no gameplay consumes them; the rules belong in versioned data, not code. | Mid |
 | 4 | OCAD 10+ reader coverage and a documented OCAD 9 conversion path | Legacy maps are common and today the pipeline refuses them. | Mid |
@@ -30,8 +30,8 @@ Ordered by value / effort ratio:
 Every irreversible decision gets an entry in [Decisions](decisions/index.md) once it is
 taken. The ones still open live here:
 
-- **Unity version and project location** — a Unity project inside this repository, a
-  separate repository, or an existing project. Needed before the importer starts.
+- **Unity version and project location** — **resolved**: Unity 6.3 (6000.3.26f1) at the
+  repository root with URP 17.3.0 (ADR 0003).
 - **Terrain representation** — Unity Terrain versus a custom mesh with chunks and LOD;
   decides the grid, the materials and how classes are sampled.
 - **AGPL `ocad2geojson`** — keep it as a separate local tool, write an own reader, or ask

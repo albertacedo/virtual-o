@@ -1,0 +1,118 @@
+using System;
+using System.IO;
+using System.Threading;
+using UnityEditor;
+using UnityEditor.PackageManager;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace VirtualO.EditorTools
+{
+    /// <summary>Batch-mode entry points for the project setup and the importer verification.</summary>
+    public static class ProjectSetup
+    {
+        /// <summary>Installs the URP package and exits. Run once, before UrpSetup.Configure.</summary>
+        public static void AddUrp()
+        {
+            var request = Client.Add("com.unity.render-pipelines.universal");
+            while (!request.IsCompleted) Thread.Sleep(200);
+            if (request.Status != StatusCode.Success)
+                throw new Exception($"Could not add URP: {request.Error?.message}");
+            Debug.Log($"Virtual-O: URP added ({request.Result.packageId})");
+        }
+
+        /// <summary>Builds a scene from the bundle named by the VIRTUALO_BUNDLE environment variable.</summary>
+        public static void ImportFromEnvironment()
+        {
+            var scene = BundleImporter.ImportBundle(BundleFromEnvironment(), false);
+            Debug.Log($"Virtual-O: batch import complete → {scene}");
+        }
+
+        /// <summary>Imports the bundle and verifies the generated scene in one batch run.</summary>
+        public static void ImportAndVerify()
+        {
+            var scene = BundleImporter.ImportBundle(BundleFromEnvironment(), false);
+            Debug.Log($"Virtual-O: batch import complete → {scene}");
+            VerifyScene();
+        }
+
+        /// <summary>Checks that the generated scene matches the bundle. Exits non-zero on mismatch.</summary>
+        public static void VerifyScene()
+        {
+            var bundle = MapBundle.Load(BundleFromEnvironment());
+            var guids = AssetDatabase.FindAssets("t:Scene", new[] { "Assets/VirtualO/Generated" });
+            if (guids.Length == 0) throw new Exception("Virtual-O verify failed: no generated scene.");
+            var scenePath = AssetDatabase.GUIDToAssetPath(guids[0]);
+            EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+
+            var terrain = UnityEngine.Object.FindFirstObjectByType<Terrain>();
+            Check(terrain != null && terrain.terrainData != null, "the scene has no terrain");
+            var data = terrain.terrainData;
+            Check(data.heightmapResolution == 1025, $"heightmap resolution is {data.heightmapResolution}");
+            Check(Mathf.Abs(data.size.x - (float)bundle.MapWidth) < 0.5f, $"terrain width is {data.size.x:0.0} m");
+            Check(Mathf.Abs(data.size.z - (float)bundle.MapHeight) < 0.5f, $"terrain depth is {data.size.z:0.0} m");
+            Check(Mathf.Abs(terrain.transform.position.y - bundle.MinElevation) < 1f,
+                $"terrain base is {terrain.transform.position.y:0.00} m, bundle minimum is {bundle.MinElevation:0.00} m");
+            var range = bundle.MaxElevation - bundle.MinElevation;
+            Check(Mathf.Abs(data.size.y - range) < 1f, $"terrain height is {data.size.y:0.00} m, bundle range is {range:0.00} m");
+
+            var heights = data.GetHeights(0, 0, data.heightmapResolution, data.heightmapResolution);
+            var low = float.MaxValue;
+            var high = float.MinValue;
+            foreach (var value in heights)
+            {
+                if (value < low) low = value;
+                if (value > high) high = value;
+            }
+            Check(low > -0.01f && high < 1.01f, $"normalised heights span {low:0.00}-{high:0.00}");
+
+            var layers = data.terrainLayers;
+            Check(layers != null && layers.Length == 1 && layers[0].diffuseTexture != null, "the terrain has no drape layer");
+            var drape = layers[0].diffuseTexture;
+            Check(drape.width == 4096, $"drape width is {drape.width} px");
+            var drapeAspect = (float)drape.width / drape.height;
+            var mapAspect = (float)(bundle.MapWidth / bundle.MapHeight);
+            Check(Mathf.Abs(drapeAspect - mapAspect) < 0.01f,
+                $"drape aspect {drapeAspect:0.000} does not match the map {mapAspect:0.000}");
+
+            var world = UnityEngine.Object.FindFirstObjectByType<BundleWorld>();
+            Check(world != null, "the scene has no BundleWorld");
+            Check(world.classTexture != null && world.classTexture.width == bundle.Width && world.classTexture.height == bundle.Height,
+                "the class texture does not match the bundle grid");
+
+            var player = UnityEngine.Object.FindFirstObjectByType<FirstPersonWalker>();
+            Check(player != null && player.world == world, "the walker is missing or not linked to the world");
+            Check(player.GetComponent<CharacterController>() != null, "the player has no CharacterController");
+            Check(Camera.main != null, "the scene has no main camera");
+
+            var ground = terrain.SampleHeight(player.transform.position) + terrain.transform.position.y;
+            Check(player.transform.position.y > ground && player.transform.position.y < ground + 3f,
+                $"player sits at {player.transform.position.y:0.00} m, ground at {ground:0.00} m");
+            var className = world.ClassNameAt(player.transform.position);
+            Check(className != "unclassified" && !TerrainClassRules.IsBlocked(className),
+                $"spawn class is {className}");
+
+            Check(UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline != null, "no render pipeline is assigned");
+
+            Debug.Log($"Virtual-O: verify ok — {bundle.Width}x{bundle.Height} grid at {bundle.CellSize} m, " +
+                      $"drape {layers[0].diffuseTexture.width}x{layers[0].diffuseTexture.height} px, " +
+                      $"terrain {data.size.x:0.0}x{data.size.z:0.0} m, elevation {terrain.transform.position.y:0.00}-" +
+                      $"{terrain.transform.position.y + data.size.y:0.00} m, spawn on {className}, scene {scenePath}");
+        }
+
+        static string BundleFromEnvironment()
+        {
+            var directory = Environment.GetEnvironmentVariable("VIRTUALO_BUNDLE");
+            if (string.IsNullOrEmpty(directory))
+                throw new Exception("VIRTUALO_BUNDLE is not set; pass the map.bundle directory in the environment.");
+            if (!Directory.Exists(directory))
+                throw new DirectoryNotFoundException($"VIRTUALO_BUNDLE does not exist: {directory}");
+            return directory;
+        }
+
+        static void Check(bool condition, string message)
+        {
+            if (!condition) throw new Exception($"Virtual-O verify failed: {message}.");
+        }
+    }
+}

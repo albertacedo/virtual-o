@@ -35,7 +35,7 @@ $references += (Get-ChildItem (Join-Path $unityData 'Managed\UnityEngine') -Filt
 $unityEditor = Join-Path $unityData 'Managed\UnityEditor.dll'
 if (Test-Path $unityEditor) { $references += $unityEditor }
 
-foreach ($name in @('UnityEngine.UI.dll', 'Unity.TextMeshPro.dll', 'Unity.InputSystem.dll')) {
+foreach ($name in @('UnityEngine.UI.dll', 'Unity.TextMeshPro.dll', 'Unity.InputSystem.dll', 'Unity.RenderPipelines.Core.Runtime.dll', 'Unity.RenderPipelines.Universal.Runtime.dll', 'Unity.RenderPipelines.Universal.Editor.dll')) {
     $path = Join-Path $scriptAssemblies $name
     if (Test-Path $path) { $references += $path }
 }
@@ -62,8 +62,8 @@ $csproj = @"
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$projectRoot\Assets\Scripts\**\*.cs" />
-    <Compile Include="$projectRoot\Assets\Editor\**\*.cs" />
+    <Compile Include="$projectRoot\Assets\VirtualO\Runtime\**\*.cs" />
+    <Compile Include="$projectRoot\Assets\VirtualO\Editor\**\*.cs" />
   </ItemGroup>
   <ItemGroup>
 $referenceXml

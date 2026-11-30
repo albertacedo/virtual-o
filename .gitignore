@@ -67,6 +67,9 @@ tools/git-hooks/pre-push
 Temp/
 tmp/
 
+# Generated Unity content: rebuild it with Virtual-O > Import map.bundle
+Assets/VirtualO/Generated/\nAssets/VirtualO/Generated.meta
+
 # Unity .gitignore Template
 # Source: https://github.com/github/gitignore/blob/main/Unity.gitignore
 # Last synced: 2025-12-18
