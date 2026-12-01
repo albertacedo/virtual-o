@@ -18,6 +18,7 @@ const readJson = async (file) => JSON.parse(await fs.readFile(file, 'utf8'))
 const dtm = await readJson(path.join(dtmDir, 'metadata.json'))
 const mapInfo = await readJson(path.join(mapDir, 'info.json'))
 const collection = await readJson(path.join(mapDir, 'objects-georeferenced.geojson'))
+const localCollection = await readJson(path.join(mapDir, 'objects-local.geojson'))
 if (!Number.isInteger(dtm.width) || !Number.isInteger(dtm.height) || !(dtm.resolution > 0)) {
   throw new Error('DTM metadata must contain integer width/height and a positive resolution')
 }
@@ -103,7 +104,7 @@ const coverage = new Uint8Array(width * height)
 const touchedClasses = new Uint32Array(classes.length)
 let mappedFeatures = 0
 let unmappedFeatures = 0
-const meridianDetection = detectMeridians(collection.features, mapInfo.extent.metres.height, mapInfo.extent.metres.width)
+const meridianDetection = detectMeridians(localCollection.features, mapInfo.extent.metres.height, mapInfo.extent.metres.width)
 const legendDetection = detectLegendAreas(collection.features, mapInfo.extent.metres.height, mapInfo.extent.metres.width)
 
 function lineParts(geometry) {

@@ -29,8 +29,9 @@ affine-transformed contours fit the DTM.
 - Extended `build-map.mjs` and `build-bundle.mjs` to compute the north-up bounding box of
   the four transformed corners. The manifest's `origin` and `map.width/height` now describe
   that bounding box, so the Unity terrain covers the whole rotated map.
-- Updated `data/georeferencing/can-camps-crs.json` with the affine transform; kept the old
-  anchor for reference.
+- Re-ran `rasterize-classes.mjs` after the affine fix; the meridian detector found 17 candidates
+  and excluded all 17 (the blue vertical lines are gone from the class raster). Classified cells
+  dropped from 264,169 to 261,984. Rebuilt the bundle.
 - Rebuilt the Can Camps pipeline into `data/out/can-camps-affine/` and built its
   `map.bundle` (class grid 1293 × 689 at 5 m, terrain 6460.1 × 3435.9 m, DTM
   85.71–297.54 m).
