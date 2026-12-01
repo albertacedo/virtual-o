@@ -19,9 +19,13 @@ of every session and updated at the end — see
 
 ### Later
 
-- [ ] Visual verification of the regenerated Can Camps scene with the affine georeferencing: open the Unity project, import `data/out/can-camps-affine/map.bundle` and press Play, then confirm movement, class speeds and blocking.
+- [ ] Investigate the residual misalignment in the Can Camps affine georeferencing: the
+  contours fit at a 1.77 m RMS but the Play test still shows a visible offset. Try more
+  control points, check the contour elevation labels and the ICGC tile alignment.
 - [ ] Decide the final elevation scale: the importer now uses real-world heights (`BundleImporter.ElevationScale` = 1.0); the 2.5× exaggeration was reverted for play-testing, and the map size and player speed (currently x2) still need tuning. The OCAD extent also contains the legend and a large empty gap east of the main map, so the terrain should eventually be cropped to the map content.
-- [ ] Import the bundle's `vectors/objects.geojson` into the Unity scene (roads, walls, buildings, cliffs).
+- [ ] Design an elevation path for fictional or non-georeferenced maps: reconstruct the
+  heightmap from the map's own contour lines (contour interpolation) when no DTM is
+  available, so invented maps can be played. See the roadmap open question.
 - [ ] Decide between Unity Terrain and a custom mesh with chunks and LOD for the final game terrain (ADR).
 - [ ] Move the provisional terrain-class movement rules (`TerrainClassRules`) into versioned bundle data.
 

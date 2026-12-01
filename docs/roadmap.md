@@ -13,6 +13,9 @@
    converted by hand with OpenOrienteering Mapper.
 5. **Only terrain is 3D** — roads, walls, buildings, cliffs and trees are still raster
    classes or painted lines; no geometry is generated for them.
+6. **No elevation model without georeferencing** — a map with no CRS, or a fictional map,
+   cannot download a DTM. The pipeline stops unless a manual terrain source is supplied; a
+   contour-based reconstruction from the map's own contour lines is not implemented yet.
 
 ## Priorities
 
@@ -53,6 +56,8 @@ To answer with the product in hand:
 - Should a map without any CRS be playable after a manual alignment, or rejected?
 - Is one global 5 m grid enough, or do sprint maps need a finer class raster?
 - Does the drape stay the visual ground, or do classes drive 3D materials instead?
+- How should elevation be generated for fictional or non-georeferenced maps: from the
+  map's own contour lines, from a user-supplied DTM, or as a flat terrain with the drape?
 
 ## Next milestones
 
