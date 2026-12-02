@@ -101,6 +101,10 @@ const north = dtm.extent.north
 const pixels = Buffer.alloc(width * height)
 const priorities = new Uint8Array(width * height)
 const coverage = new Uint8Array(width * height)
+// Bounding box of the real map content: every non-text object that is not map
+// furniture. The bundle crops the terrain to it so the paper margin, the detached
+// legend and the empty gap between them do not become playable world.
+const contentBounds = { west: Infinity, south: Infinity, east: -Infinity, north: -Infinity }
 const touchedClasses = new Uint32Array(classes.length)
 let mappedFeatures = 0
 let unmappedFeatures = 0
@@ -324,6 +328,25 @@ function markCoverage(x, y) {
   if (index >= 0) coverage[index] = 1
 }
 
+function includeContent(bounds) {
+  if (!Number.isFinite(bounds.minX)) return
+  contentBounds.west = Math.min(contentBounds.west, bounds.minX)
+  contentBounds.south = Math.min(contentBounds.south, bounds.minY)
+  contentBounds.east = Math.max(contentBounds.east, bounds.maxX)
+  contentBounds.north = Math.max(contentBounds.north, bounds.maxY)
+}
+
+// Cells that cover a projected bounding box, clamped to the grid. The maximum uses
+// floor() so a coordinate exactly on a cell boundary includes the cell before it.
+function contentCellsOf(bounds) {
+  return {
+    minCol: Math.max(0, Math.floor((bounds.west - west) / resolution)),
+    maxCol: Math.min(width - 1, Math.floor((bounds.east - west) / resolution)),
+    minRow: Math.max(0, Math.floor((north - bounds.north) / resolution)),
+    maxRow: Math.min(height - 1, Math.floor((north - bounds.south) / resolution)),
+  }
+}
+
 function walkCoordinates(coords, visit) {
   if (!Array.isArray(coords)) return
   if (typeof coords[0] === 'number') visit(coords)
@@ -485,7 +508,10 @@ function buildMapArea(mask, w, h, cellSize) {
 for (let featureIndex = 0; featureIndex < collection.features.length; featureIndex += 1) {
   const feature = collection.features[featureIndex]
   if (meridianDetection.featureIndices.has(featureIndex) || legendDetection.featureIndices.has(featureIndex)) continue
-  if (feature.properties?.kind !== 'text') rasterizeGeometry(feature.geometry, markCoverage)
+  if (feature.properties?.kind !== 'text') {
+    rasterizeGeometry(feature.geometry, markCoverage)
+    includeContent(boundsOf(feature.geometry?.coordinates))
+  }
   const code = Number(feature.properties?.code)
   const sub = String(feature.properties?.sub ?? '0')
   const klass = byName.get(symbolSubclasses.get(`${code}.${sub}`) ?? symbolClasses.get(code))
@@ -546,6 +572,9 @@ const metadata = {
   legendAnchors: legendDetection.anchors,
   mapContentBounds: legendDetection.coreBounds,
   legendAssociationRadius: legendDetection.radius,
+  contentBounds: Number.isFinite(contentBounds.west) ? contentBounds : null,
+  contentCells: Number.isFinite(contentBounds.west) ? contentCellsOf(contentBounds) : null,
+  contentMethod: 'bounding box of every non-text map object except the detected meridian grid lines and the detached legend',
   classifiedCells: touchedClasses.reduce((sum, count, id) => sum + (id ? count : 0), 0),
   unclassifiedCells: touchedClasses[0],
   totalCells: width * height,

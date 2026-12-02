@@ -244,16 +244,23 @@ npm.cmd run build-bundle -- "data/out/mapa Esprint llinars-converted" "data/out/
 ```
 
 The bundle contains the heightmap, its metadata, georeferenced OCAD vectors, the map
-drape, the class raster and `manifest.json`. The Unity importer that consumes it lives at
-the repository root; see [Architecture](architecture.md#unity-integration-implemented).
+drape, the class raster and `manifest.json`, cropped to the map content. The Unity importer
+that consumes it lives at the repository root; see
+[Architecture](architecture.md#unity-integration-implemented).
 
 The drape is cropped to the OCAD object bounds, not to the symbol extents that the
 exporter uses for its viewBox. Without that crop the PNG carries a margin that does not
 exist in the raster grid, so stretching it to the manifest extent shifts every feature.
-The Can Camps drape is still rendered in the map's local frame (4,096 × 2,167 px). After
-the affine georeferencing the bundle extent is the rotated north-up bounding box
-(6,460.1 × 3,435.9 m) and the class grid is 1,293 × 689; the importer does not use the
-drape, and the class raster and the heightmap share the grid.
+The Can Camps drape is still rendered in the map's local frame (4,096 × 2,167 px) and
+covers the whole sheet.
+
+The bundle itself is cropped to the **map content**: `rasterize-classes.mjs` records the
+bounding box of every non-text object left after the meridian grid, the detached legend and
+the captions are removed, and `build-bundle.mjs` crops the heightmap, the class raster and
+the vectors to it. For Can Camps the OCAD sheet is 6,440.7 × 3,406.9 m but the bundle is
+2,660 × 3,200 m (532 × 640 cells at 5 m); the legend and the empty gap east of the map are
+not part of the world. The class raster and the heightmap share the cropped grid, and the
+importer does not use the drape.
 
 1. Posar un `.ocd` real de l’usuari a `data/input`.
 2. Executar la Fase 0.

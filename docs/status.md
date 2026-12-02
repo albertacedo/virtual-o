@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-01** (affine georeferencing from four control points; the contours now fit the DTM)_
+_Last updated: **2026-12-02** (the bundle is cropped to the map content; the world is no longer the whole sheet)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -19,10 +19,19 @@ of every session and updated at the end — see
 
 ### Later
 
+- [ ] Visual verification of the cropped Can Camps world: import
+  `data/out/can-camps-affine/map.bundle` and press Play; confirm the river sits in the
+  valley, the contours match the relief and the map boundary is reachable without falling
+  off.
 - [ ] Investigate the residual misalignment in the Can Camps affine georeferencing: the
   contours fit at a 1.77 m RMS but the Play test still shows a visible offset. Try more
   control points, check the contour elevation labels and the ICGC tile alignment.
-- [ ] Decide the final elevation scale: the importer now uses real-world heights (`BundleImporter.ElevationScale` = 1.0); the 2.5× exaggeration was reverted for play-testing, and the map size and player speed (currently x2) still need tuning. The OCAD extent also contains the legend and a large empty gap east of the main map, so the terrain should eventually be cropped to the map content.
+- [ ] Decide the final elevation scale and player speed: the importer uses real-world heights (`BundleImporter.ElevationScale` = 1.0) and the player speed is still x2; the map is now the content (2,660 × 3,200 m for Can Camps), so tune both after a Play test.
+- [ ] Decide whether the world edge needs a margin or an invisible barrier: the terrain now
+  ends at the map boundary, so the player can walk off it.
+- [ ] Crop the DTM acquisition and the drape to the map content: the DTM is still downloaded
+  for the whole OCAD sheet and `drape/map.png` still covers it, even though the bundle is
+  cropped. See [ADR 0005](decisions/0005-crop-the-bundle-to-the-map-content.md).
 - [ ] Design an elevation path for fictional or non-georeferenced maps: reconstruct the
   heightmap from the map's own contour lines (contour interpolation) when no DTM is
   available, so invented maps can be played. See the roadmap open question.
@@ -66,6 +75,7 @@ of every session and updated at the end — see
 - [x] Fixed the two faults the first Play test exposed: the terrain was placed a full map height north of the map (Unity grows terrain towards +Z) and its heights were mirrored north-south, so the character spawned outside the collider and fell; the terrain also had no material template, which drew the ground magenta. The importer now puts the transform on the south-west corner, resamples the rows from south to north and assigns an explicit URP terrain material. `MapBundle.HeightAt` and four new `VerifyScene` checks (position, heights against the bundle, material shader, player over a `TerrainCollider`) would have caught it; verified in batch and with a rendered frame (zero magenta pixels).
 - [x] Second Play test: the terrain relief read as too gentle, the walker felt stuck and the mountains flickered and could be seen through when moving. The world is now placed in local metres (origin at the north-west corner), so float precision stops ruining the motion and the terrain LOD; the DTM is exaggerated by `BundleImporter.ElevationScale` (2.5×) and the terrain geometry uses a 1 px heightmap error. The ground is now a rasterised class-colour texture (1288 × 681 px, sampled with the same `ClassAt` the walker uses) instead of the OCAD photo, and the URP terrain layer gets a matte mask map so the ground is no longer mirror-bright. Verified with a batch `ImportAndVerify` (green) and a rendered frame (zero magenta pixels).
 - [x] Third Play test: reverted the 2.5× relief to real-world heights (`BundleImporter.ElevationScale` = 1.0), added a temporary x2 `speedMultiplier`, and put a top-left test HUD in `FirstPersonWalker` that shows the class underfoot and the current speed. Fixed the impassable-zone trap: a blocked cell now keeps a 1.0 m/s escape speed and the forward probe only blocks when the cell underfoot is passable. Committed as `bdf9b7d`.
+- [x] Cropped the bundle to the map content: the rasteriser records the bounding box of every non-text object left after the meridian grid, legend and captions are excluded, and `build-bundle` crops the heightmap, class raster and vectors to it. Can Camps went from 6,460 × 3,436 m (1,293 × 689 cells) to 2,660 × 3,200 m (532 × 640 cells) with elevation 137.2–297.5 m; the batch `ImportAndVerify` is green (ground 532 × 640 px, spawn on runnable forest). See [ADR 0005](decisions/0005-crop-the-bundle-to-the-map-content.md).
 - [x] Replaced the single Can Camps anchor with a least-squares affine transform fitted from four user-supplied control points (lat/lon and OpenOrienteering Mapper mm); `georeference.mjs` now accepts `transform`, `build-map.mjs` and `build-bundle.mjs` use the rotated north-up bounding box, and the rebuilt bundle covers the new extent. Verified numerically: the 277 master contour lines follow the DTM at a length-weighted RMS of 1.77 m (median 1.34 m), and the georeferenced vectors match the transform to 0.000 m. The old anchor is kept for reference only. See [ADR 0004](decisions/0004-affine-georeferencing-for-rotated-maps.md).
 
 ## How to update this page

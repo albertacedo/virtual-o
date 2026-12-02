@@ -7,10 +7,11 @@ downloads a real terrain model, classifies the map symbols into terrain classes 
 world. Phase 0, Phase 1 and the Unity importer are implemented.
 
 !!! info "Status"
-    Working as of **2026-12-01**: a resumable command builds terrain bundles from supported
-    OCAD maps (including rotated maps via an affine georeferencing transform), and the Unity
-    6.3/URP importer turns the Can Camps bundle into a playable terrain with terrain-driven
-    movement. Everything else is tracked in [Status](status.md).
+    Working as of **2026-12-02**: a resumable command builds terrain bundles from supported
+    OCAD maps (including rotated maps via an affine georeferencing transform), cropped to the
+    map content so the legend and the empty paper margin are not part of the world, and the
+    Unity 6.3/URP importer turns the Can Camps bundle into a playable terrain with
+    terrain-driven movement. Everything else is tracked in [Status](status.md).
 
 ## What it does
 
@@ -21,7 +22,8 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
 3. Prepares a Float32 heightmap, rasterises the map symbols into one terrain class per cell,
    and filters meridian lines, detached legends and the white forest around them.
 4. Builds a validated `map.bundle` with a manifest, heightmap, vectors, drape, class raster
-   and legend.
+   and legend, cropped to the map content so the legend, the grid lines and the empty paper
+   margin are not playable world.
 5. Imports the bundle in Unity: builds the terrain and its drape, stores the class raster for
    gameplay lookups and spawns a first-person walker whose speed depends on the terrain class.
 
@@ -53,7 +55,7 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
 
 | Area | Status |
 |---|---|
-| Core | ✅ Resumable OCAD-to-bundle pipeline with terrain classes, white-forest mask and aligned drape |
+| Core | ✅ Resumable OCAD-to-bundle pipeline with terrain classes, white-forest mask, aligned drape and a bundle cropped to the map content |
 | Tests | ✅ Project checks pass |
 | Documentation | ✅ Current: architecture, glossary, roadmap and session notes have no placeholders |
 | Unity | ✅ Unity 6.3 (6000.3.26f1) + URP 17.3.0 importer; Can Camps terrain verified numerically, visual walk-through pending |

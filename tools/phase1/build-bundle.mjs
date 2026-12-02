@@ -54,13 +54,12 @@ if (georef.transform) {
     south: georef.anchor.northing + georef.anchor.z - mapInfo.extent.projected.maxY + mapInfo.extent.projected.minY,
   }
 }
-const covers = projectedMap.west >= dtm.extent.west && projectedMap.east <= dtm.extent.east &&
-  projectedMap.south >= dtm.extent.south && projectedMap.north <= dtm.extent.north
-if (!covers) throw new Error(`DTM does not cover map extent: ${JSON.stringify({ projectedMap, dtm: dtm.extent })}`)
 
 let classes = null
+let classMetadata = null
+let crop = null
 if (classesDir) {
-  const classMetadata = await readJson(path.join(classesDir, 'metadata.json'))
+  classMetadata = await readJson(path.join(classesDir, 'metadata.json'))
   if (classMetadata.width !== dtm.width || classMetadata.height !== dtm.height ||
       classMetadata.resolution !== dtm.resolution || classMetadata.crs !== dtm.crs ||
       classMetadata.extent.west !== dtm.extent.west || classMetadata.extent.north !== dtm.extent.north ||
@@ -69,6 +68,19 @@ if (classesDir) {
   }
   const classBytes = await fs.stat(path.join(classesDir, 'classes.bin'))
   if (classBytes.size !== dtm.width * dtm.height) throw new Error('class raster byte size does not match its grid dimensions')
+
+  // The class raster records the bounding box of the real map content: the non-text
+  // objects left after excluding map furniture. Crop every layer to it, so the paper
+  // margin, the detached legend and the empty gap between them are not playable world.
+  const cells = classMetadata.contentCells
+  if (cells) {
+    const inside = [cells.minCol, cells.maxCol, cells.minRow, cells.maxRow].every(Number.isInteger) &&
+      cells.minCol >= 0 && cells.maxCol < dtm.width && cells.minRow >= 0 && cells.maxRow < dtm.height &&
+      cells.minCol <= cells.maxCol && cells.minRow <= cells.maxRow
+    if (!inside) throw new Error(`class raster content cells are outside the DTM grid: ${JSON.stringify(cells)}`)
+    crop = { ...cells, width: cells.maxCol - cells.minCol + 1, height: cells.maxRow - cells.minRow + 1 }
+  }
+
   classes = {
     file: 'terrain/classes.bin',
     metadata: 'terrain/metadata.json',
@@ -77,30 +89,174 @@ if (classesDir) {
   }
 }
 
+// A cropped bundle describes the map content, cell-aligned to the DTM grid. Without a
+// content box (no class raster, or an older run) it keeps the whole map extent.
+const bundleExtent = crop ? {
+  west: dtm.extent.west + crop.minCol * dtm.resolution,
+  east: dtm.extent.west + (crop.maxCol + 1) * dtm.resolution,
+  north: dtm.extent.north - crop.minRow * dtm.resolution,
+  south: dtm.extent.north - (crop.maxRow + 1) * dtm.resolution,
+} : projectedMap
+const bundleOrigin = { easting: bundleExtent.west, northing: bundleExtent.north }
+
+const covers = bundleExtent.west >= dtm.extent.west && bundleExtent.east <= dtm.extent.east &&
+  bundleExtent.south >= dtm.extent.south && bundleExtent.north <= dtm.extent.north
+if (!covers) throw new Error(`DTM does not cover map extent: ${JSON.stringify({ bundleExtent, dtm: dtm.extent })}`)
+
+function cropBuffer(source, rowWidth, box, bytesPerCell) {
+  const sourceRow = rowWidth * bytesPerCell
+  const targetRow = box.width * bytesPerCell
+  const target = Buffer.alloc(targetRow * box.height)
+  for (let row = 0; row < box.height; row += 1) {
+    const start = (box.minRow + row) * sourceRow + box.minCol * bytesPerCell
+    source.copy(target, row * targetRow, start, start + targetRow)
+  }
+  return target
+}
+
+function featureBounds(geometry) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  const visit = (coordinates) => {
+    if (!Array.isArray(coordinates)) return
+    if (typeof coordinates[0] === 'number') {
+      const [x, y] = coordinates
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+      return
+    }
+    for (const child of coordinates) visit(child)
+  }
+  visit(geometry?.coordinates)
+  return { minX, minY, maxX, maxY }
+}
+
+function intersectsExtent(bounds, extent) {
+  return Number.isFinite(bounds.minX) && bounds.minX <= extent.east && bounds.maxX >= extent.west &&
+    bounds.minY <= extent.north && bounds.maxY >= extent.south
+}
+
+async function writeVectors(target) {
+  if (!crop) {
+    await copy(path.join(mapDir, 'objects-georeferenced.geojson'), target)
+    return { total: null, kept: null }
+  }
+  const collection = await readJson(path.join(mapDir, 'objects-georeferenced.geojson'))
+  const features = collection.features.filter((feature) => intersectsExtent(featureBounds(feature.geometry), bundleExtent))
+  await fs.mkdir(path.dirname(target), { recursive: true })
+  await fs.writeFile(target, `${JSON.stringify({ ...collection, features })}\n`)
+  return { total: collection.features.length, kept: features.length }
+}
+
 await fs.rm(bundleDir, { recursive: true, force: true })
 await fs.mkdir(bundleDir, { recursive: true })
-await copy(path.join(dtmDir, 'heightmap.bin'), path.join(bundleDir, 'height', 'heightmap.bin'))
-await copy(path.join(dtmDir, 'metadata.json'), path.join(bundleDir, 'height', 'metadata.json'))
-await copy(path.join(mapDir, 'objects-georeferenced.geojson'), path.join(bundleDir, 'vectors', 'objects.geojson'))
-await copy(path.join(mapDir, 'map.png'), path.join(bundleDir, 'drape', 'map.png'))
 
-if (classesDir) {
-  await copy(path.join(classesDir, 'classes.bin'), path.join(bundleDir, 'terrain', 'classes.bin'))
-  await copy(path.join(classesDir, 'legend.json'), path.join(bundleDir, 'terrain', 'legend.json'))
-  await copy(path.join(classesDir, 'metadata.json'), path.join(bundleDir, 'terrain', 'metadata.json'))
+if (crop) {
+  const sourceHeights = await fs.readFile(path.join(dtmDir, 'heightmap.bin'))
+  const croppedHeights = cropBuffer(sourceHeights, dtm.width, crop, 4)
+  let minimum = Infinity
+  let maximum = -Infinity
+  for (let offset = 0; offset < croppedHeights.length; offset += 4) {
+    const value = croppedHeights.readFloatLE(offset)
+    if (!Number.isFinite(value) || value === dtm.nodata) continue
+    if (value < minimum) minimum = value
+    if (value > maximum) maximum = value
+  }
+  if (!Number.isFinite(minimum)) {
+    minimum = dtm.minimumElevation
+    maximum = dtm.maximumElevation
+  }
+  const croppedFrom = {
+    width: dtm.width,
+    height: dtm.height,
+    extent: dtm.extent,
+    columns: [crop.minCol, crop.maxCol],
+    rows: [crop.minRow, crop.maxRow],
+  }
+  await fs.mkdir(path.join(bundleDir, 'height'), { recursive: true })
+  await fs.writeFile(path.join(bundleDir, 'height', 'heightmap.bin'), croppedHeights)
+  await fs.writeFile(path.join(bundleDir, 'height', 'metadata.json'), `${JSON.stringify({
+    ...dtm,
+    width: crop.width,
+    height: crop.height,
+    origin: bundleOrigin,
+    extent: bundleExtent,
+    minimumElevation: minimum,
+    maximumElevation: maximum,
+    croppedFrom,
+  }, null, 2)}\n`)
+
+  const sourceClasses = await fs.readFile(path.join(classesDir, 'classes.bin'))
+  const croppedClasses = cropBuffer(sourceClasses, dtm.width, crop, 1)
+  const counts = new Uint32Array(256)
+  for (const id of croppedClasses) counts[id] += 1
+  let mapAreaCells = null
+  try {
+    const area = cropBuffer(await fs.readFile(path.join(classesDir, 'map-area.bin')), dtm.width, crop, 1)
+    mapAreaCells = area.reduce((sum, value) => sum + (value ? 1 : 0), 0)
+  } catch {
+    // A run without the white-forest footprint has no map-area.bin.
+  }
+  const terrainMetadata = {
+    ...classMetadata,
+    width: crop.width,
+    height: crop.height,
+    origin: bundleOrigin,
+    extent: bundleExtent,
+    classifiedCells: counts.reduce((sum, count, id) => sum + (id ? count : 0), 0),
+    unclassifiedCells: counts[0],
+    totalCells: crop.width * crop.height,
+    croppedFrom,
+  }
+  if (terrainMetadata.whiteForest) {
+    terrainMetadata.whiteForest = {
+      ...terrainMetadata.whiteForest,
+      filledCells: counts[terrainMetadata.whiteForest.classId] ?? 0,
+      ...(mapAreaCells === null ? {} : { mapAreaCells }),
+    }
+  }
+  const legend = await readJson(path.join(classesDir, 'legend.json'))
+  const croppedLegend = {
+    ...legend,
+    classes: legend.classes.map((item) => ({ ...item, cells: counts[item.id] ?? 0 })),
+  }
+  await fs.mkdir(path.join(bundleDir, 'terrain'), { recursive: true })
+  await fs.writeFile(path.join(bundleDir, 'terrain', 'classes.bin'), croppedClasses)
+  await fs.writeFile(path.join(bundleDir, 'terrain', 'legend.json'), `${JSON.stringify(croppedLegend, null, 2)}\n`)
+  await fs.writeFile(path.join(bundleDir, 'terrain', 'metadata.json'), `${JSON.stringify(terrainMetadata, null, 2)}\n`)
+} else {
+  await copy(path.join(dtmDir, 'heightmap.bin'), path.join(bundleDir, 'height', 'heightmap.bin'))
+  await copy(path.join(dtmDir, 'metadata.json'), path.join(bundleDir, 'height', 'metadata.json'))
+  if (classesDir) {
+    await copy(path.join(classesDir, 'classes.bin'), path.join(bundleDir, 'terrain', 'classes.bin'))
+    await copy(path.join(classesDir, 'legend.json'), path.join(bundleDir, 'terrain', 'legend.json'))
+    await copy(path.join(classesDir, 'metadata.json'), path.join(bundleDir, 'terrain', 'metadata.json'))
+  }
 }
+
+const vectors = await writeVectors(path.join(bundleDir, 'vectors', 'objects.geojson'))
+await copy(path.join(mapDir, 'map.png'), path.join(bundleDir, 'drape', 'map.png'))
 
 const manifest = {
   bundleVersion: 1,
   source: { file: mapInfo.source.file, sha256: mapInfo.source.sha256 },
   crs: georef.crs,
-  origin: { easting: projectedMap.west, northing: projectedMap.north },
+  origin: bundleOrigin,
   map: {
-    width: projectedMap.east - projectedMap.west,
-    height: projectedMap.north - projectedMap.south,
-    projectedExtent: projectedMap,
+    width: bundleExtent.east - bundleExtent.west,
+    height: bundleExtent.north - bundleExtent.south,
+    projectedExtent: bundleExtent,
     localCoordinates: 'x east, z south from the north-west map origin',
   },
+  ...(crop ? {
+    mapContent: {
+      bounds: classMetadata.contentBounds,
+      cells: classMetadata.contentCells,
+      method: classMetadata.contentMethod,
+    },
+  } : {}),
   height: {
     file: 'height/heightmap.bin',
     metadata: 'height/metadata.json',
@@ -115,10 +271,16 @@ const manifest = {
   ...(classes ? { classes } : {}),
   limitations: [
     ...(classes ? ['terrain classes are a provisional symbol-based classification, not movement rules'] : ['terrain classes are not included']),
-    'Unity import is not included yet',
+    ...(crop ? ['the drape still covers the OCAD sheet; the heightmap, class raster and vectors are cropped to the map content'] : []),
   ],
 }
 await fs.writeFile(path.join(bundleDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
 
 console.log(`  wrote ${path.join(bundleDir, 'manifest.json')}`)
 console.log(`  map extent is covered by the DTM: ${covers}`)
+if (crop) {
+  console.log(`  cropped to map content: ${crop.width} x ${crop.height} cells at ${dtm.resolution} m ` +
+    `(${bundleExtent.east - bundleExtent.west} x ${bundleExtent.north - bundleExtent.south} m) ` +
+    `from ${dtm.width} x ${dtm.height}`)
+  console.log(`  vectors kept: ${vectors.kept}/${vectors.total}`)
+}

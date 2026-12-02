@@ -58,6 +58,8 @@ To answer with the product in hand:
 - Does the drape stay the visual ground, or do classes drive 3D materials instead?
 - How should elevation be generated for fictional or non-georeferenced maps: from the
   map's own contour lines, from a user-supplied DTM, or as a flat terrain with the drape?
+- Now that the bundle is cropped to the map content, should the world edge have a margin,
+  an invisible barrier, or nothing at all?
 
 ## Next milestones
 
