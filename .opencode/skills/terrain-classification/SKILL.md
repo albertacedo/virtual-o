@@ -24,5 +24,10 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
   enclosed holes as the map footprint. The paper margin and the detached legend connect to
   the raster border and stay unclassified. `--no-white-forest` disables the fill; inspect
   `map-area.bin` and the aligned overlay before trusting a new map.
+- The same non-text, non-furniture objects define the **map content**: the rasteriser records
+  their bounding box as `contentBounds` and `contentCells` in `metadata.json`, and
+  `build-bundle.mjs` crops the heightmap, class raster and vectors to it. If the meridian or
+  legend detector is fooled, the crop is wrong too: check `manifest.mapContent` and the class
+  preview.
 - After changing either filter, rerun the Can Camps pipeline and inspect the class preview to
   ensure real water, paths and terrain remain represented.
