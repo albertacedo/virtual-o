@@ -4,7 +4,7 @@ namespace VirtualO
 {
     /// <summary>
     /// Runtime access to the class raster: one unsigned byte per cell, row 0 at the
-    /// north edge, on the DTM grid rather than on the map drape grid.
+    /// north edge, on its own grid (finer than the DTM) rather than on the drape grid.
     /// </summary>
     [DisallowMultipleComponent]
     public class BundleWorld : MonoBehaviour

@@ -6,8 +6,9 @@ import path from 'node:path'
 
 const [mapDirArg, dtmDirArg, outputDirArg] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
 const fillWhiteForest = !process.argv.includes('--no-white-forest')
+const cellSizeArg = process.argv.slice(2).find((arg) => arg.startsWith('--cell-size='))
 if (!mapDirArg || !dtmDirArg || !outputDirArg) {
-  console.error('usage: rasterize-classes.mjs <phase0-output-dir> <dtm-dir> <output-dir>')
+  console.error('usage: rasterize-classes.mjs <phase0-output-dir> <dtm-dir> <output-dir> [--cell-size=<metres>] [--no-white-forest]')
   process.exit(1)
 }
 
@@ -59,8 +60,11 @@ const classes = [
 const byName = new Map(classes.map((item) => [item.name, item]))
 const symbolClasses = new Map()
 const symbolSubclasses = new Map()
-const mapCode = (code, name) => symbolClasses.set(Number(code), name)
-const mapSymbol = (code, sub, name) => symbolSubclasses.set(`${code}.${sub}`, name)
+// OCAD reports lineWidth 0 for every feature, so the rasteriser carries the ISOM stroke
+// width itself (1:10000, 1 mm = 10 m). Without it a path is one cell wide on a fine grid:
+// a 1 m corridor that a walker loses as soon as it drifts, and a hairline in the texture.
+const mapCode = (code, name, stroke = 0) => symbolClasses.set(Number(code), { name, stroke })
+const mapSymbol = (code, sub, name, stroke = 0) => symbolSubclasses.set(`${code}.${sub}`, { name, stroke })
 
 for (const code of [401]) mapCode(code, 'open_land')
 mapCode(402, 'semi_open_land')
@@ -70,21 +74,23 @@ for (const code of [406, 407]) mapCode(code, 'forest_slow')
 for (const code of [408, 409]) mapCode(code, 'forest_difficult')
 mapCode(410, 'forest_impassable')
 mapCode(415, 'cultivated_land')
-for (const code of [301, 302, 306, 307]) mapCode(code, 'water')
-for (const code of [308, 309, 310, 311]) mapCode(code, 'marsh')
+for (const code of [301, 302, 306, 307]) mapCode(code, 'water', 2)
+for (const code of [308, 309, 310, 311]) mapCode(code, 'marsh', 2)
 for (const code of [202, 206, 207, 208, 209, 210]) mapCode(code, 'rocky_ground')
 mapCode(211, 'open_land')
 mapCode(212, 'bare_rock')
-mapCode(201, 'impassable_cliff')
-mapCode(203, 'passable_cliff')
-for (const code of [106, 107, 109, 110]) mapCode(code, 'earth_bank')
-for (const code of [501, 502]) mapCode(code, 'major_road')
-for (const code of [503, 504]) mapCode(code, 'road')
-for (const code of [505]) mapCode(code, 'vehicle_track')
-for (const code of [506, 507, 508, 509]) mapCode(code, 'footpath')
-mapCode(516, 'railway')
-for (const code of [520, 521, 522, 523, 524]) mapCode(code, 'wall')
-mapCode(525, 'impassable_fence')
+mapCode(201, 'impassable_cliff', 4)
+mapCode(203, 'passable_cliff', 3)
+for (const code of [106, 107, 109, 110]) mapCode(code, 'earth_bank', 3)
+for (const code of [501, 502]) mapCode(code, 'major_road', 8)
+for (const code of [503, 504]) mapCode(code, 'road', 5)
+for (const code of [505]) mapCode(code, 'vehicle_track', 4)
+for (const code of [506]) mapCode(code, 'footpath', 3)
+for (const code of [507, 508]) mapCode(code, 'footpath', 2.5)
+for (const code of [509]) mapCode(code, 'footpath', 3)
+mapCode(516, 'railway', 5)
+for (const code of [520, 521, 522, 523, 524]) mapCode(code, 'wall', 2.5)
+mapCode(525, 'impassable_fence', 2)
 for (const code of [527]) mapCode(code, 'building')
 mapCode(528, 'settlement')
 mapCode(607, 'forbidden_area')
@@ -93,9 +99,18 @@ mapSymbol(412, '0', 'orchard')
 mapSymbol(530, '0', 'parking')
 mapSymbol(530, '2', 'parking')
 
-const width = dtm.width
-const height = dtm.height
-const resolution = dtm.resolution
+// The class raster may be finer than the DTM: a 5 m cell cannot hold a 3 m footpath,
+// so a diagonal path becomes a chain of corner-touching cells and walking along it
+// drops in and out of the class. The class grid therefore has its own cell size and
+// must be an integer division of the DTM grid so both share the same extent.
+const requestedCellSize = cellSizeArg ? Number(cellSizeArg.split('=')[1]) : Math.min(1, dtm.resolution)
+if (!(requestedCellSize > 0) || !Number.isInteger(dtm.resolution / requestedCellSize)) {
+  throw new Error(`--cell-size must divide the ${dtm.resolution} m DTM cell; got ${requestedCellSize}`)
+}
+const cellRatio = dtm.resolution / requestedCellSize
+const width = dtm.width * cellRatio
+const height = dtm.height * cellRatio
+const resolution = requestedCellSize
 const west = dtm.extent.west
 const north = dtm.extent.north
 const pixels = Buffer.alloc(width * height)
@@ -371,11 +386,24 @@ function pixelIndex(x, y) {
   return row * width + col
 }
 
-function burn(x, y, klass) {
-  const index = pixelIndex(x, y)
-  if (index < 0 || klass.priority < priorities[index]) return
-  pixels[index] = klass.id
-  priorities[index] = klass.priority
+function burn(x, y, klass, stroke = 0) {
+  const col = Math.floor((x - west) / resolution)
+  const row = Math.floor((north - y) / resolution)
+  const span = Math.max(1, Math.round(stroke / resolution))
+  const from = -Math.floor((span - 1) / 2)
+  const to = from + span - 1
+  for (let dr = from; dr <= to; dr += 1) {
+    const r = row + dr
+    if (r < 0 || r >= height) continue
+    for (let dc = from; dc <= to; dc += 1) {
+      const c = col + dc
+      if (c < 0 || c >= width) continue
+      const index = r * width + c
+      if (klass.priority < priorities[index]) continue
+      pixels[index] = klass.id
+      priorities[index] = klass.priority
+    }
+  }
 }
 
 function markCoverage(x, y) {
@@ -425,43 +453,62 @@ function cellRange(bounds, padding = 0) {
   return { minCol, maxCol, minRow, maxRow }
 }
 
-function pointInRing(x, y, ring) {
-  let inside = false
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i], [xj, yj] = ring[j]
-    const crosses = (yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi
-    if (crosses) inside = !inside
-  }
-  return inside
-}
-
+// Scanline fill: intersect every ring with the row centre, sort the crossings and fill
+// the spans with the even-odd rule, so holes and nested rings come out empty. It is
+// O(rows x edges + filled cells) instead of a point-in-polygon test per cell, which
+// matters at a 1 m cell size.
 function fillPolygon(rings, visit) {
   const bounds = boundsOf(rings)
-  const { minCol, maxCol, minRow, maxRow } = cellRange(bounds)
-  if (minCol > maxCol || minRow > maxRow) return
+  const { minRow, maxRow } = cellRange(bounds)
+  if (minRow > maxRow) return
   for (let row = minRow; row <= maxRow; row += 1) {
     const y = north - (row + 0.5) * resolution
-    for (let col = minCol; col <= maxCol; col += 1) {
-      const x = west + (col + 0.5) * resolution
-      if (pointInRing(x, y, rings[0]) && !rings.slice(1).some((ring) => pointInRing(x, y, ring))) {
-        visit(x, y)
+    const crossings = []
+    for (const ring of rings) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i]
+        const [xj, yj] = ring[j]
+        if ((yi > y) === (yj > y)) continue
+        crossings.push(xi + ((y - yi) * (xj - xi)) / (yj - yi))
       }
+    }
+    if (crossings.length < 2) continue
+    crossings.sort((a, b) => a - b)
+    for (let i = 0; i + 1 < crossings.length; i += 2) {
+      const from = Math.max(0, Math.ceil((crossings[i] - west) / resolution - 0.5))
+      const to = Math.min(width - 1, Math.floor((crossings[i + 1] - west) / resolution - 0.5))
+      for (let col = from; col <= to; col += 1) visit(west + (col + 0.5) * resolution, y)
     }
   }
 }
 
+// A line one cell wide that steps diagonally only touches its cells at the corner, so
+// the class reads as a dotted chain and a walker on it drops out of the path. Bridging
+// every diagonal step with the two orthogonal cells keeps the line 4-connected.
 function drawLine(points, visit) {
+  const mark = (col, row) => {
+    if (col < 0 || col >= width || row < 0 || row >= height) return
+    visit(west + (col + 0.5) * resolution, north - (row + 0.5) * resolution)
+  }
+  let previousCol = null
+  let previousRow = null
   for (let i = 1; i < points.length; i += 1) {
-    const [x1, y1] = points[i - 1], [x2, y2] = points[i]
+    const [x1, y1] = points[i - 1]
+    const [x2, y2] = points[i]
     const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / (resolution * 0.45)))
     for (let step = 0; step <= steps; step += 1) {
       const t = step / steps
-      const x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t
+      const x = x1 + (x2 - x1) * t
+      const y = y1 + (y2 - y1) * t
       const col = Math.floor((x - west) / resolution)
       const row = Math.floor((north - y) / resolution)
-      if (col >= 0 && col < width && row >= 0 && row < height) {
-        visit(west + (col + 0.5) * resolution, north - (row + 0.5) * resolution)
+      if (previousCol !== null && col !== previousCol && row !== previousRow) {
+        mark(previousCol, row)
+        mark(col, previousRow)
       }
+      mark(col, row)
+      previousCol = col
+      previousRow = row
     }
   }
 }
@@ -494,38 +541,45 @@ function rasterizeGeometry(geometry, visit) {
 // real map footprint from every drawn object, close small gaps, and keep the enclosed
 // holes. The paper margin and the detached legend stay outside because they connect to
 // the raster border.
-function dilate(mask, w, h, radius) {
+// Box morphology with a sliding window: O(w x h) whatever the radius, so the 30 m
+// closing stays affordable on a 1 m grid (a radius of 30 cells instead of 6).
+function morph(mask, w, h, radius, mode) {
   const horizontal = new Uint8Array(w * h)
   for (let y = 0; y < h; y += 1) {
     const row = y * w
+    let count = 0
+    for (let x = 0; x <= Math.min(w - 1, radius); x += 1) if (mask[row + x]) count += 1
     for (let x = 0; x < w; x += 1) {
-      const from = Math.max(0, x - radius)
-      const to = Math.min(w - 1, x + radius)
-      let value = 0
-      for (let xx = from; xx <= to; xx += 1) if (mask[row + xx]) { value = 1; break }
-      horizontal[row + x] = value
+      const size = Math.min(w - 1, x + radius) - Math.max(0, x - radius) + 1
+      horizontal[row + x] = mode === 'dilate' ? (count > 0 ? 1 : 0) : (count === size ? 1 : 0)
+      const entering = x + radius + 1
+      if (entering < w) count += mask[row + entering] ? 1 : 0
+      const leaving = x - radius
+      if (leaving >= 0) count -= mask[row + leaving] ? 1 : 0
     }
   }
-  const result = new Uint8Array(w * h)
-  for (let y = 0; y < h; y += 1) {
-    const from = Math.max(0, y - radius)
-    const to = Math.min(h - 1, y + radius)
-    for (let x = 0; x < w; x += 1) {
-      let value = 0
-      for (let yy = from; yy <= to; yy += 1) if (horizontal[yy * w + x]) { value = 1; break }
-      result[y * w + x] = value
+  const vertical = new Uint8Array(w * h)
+  for (let x = 0; x < w; x += 1) {
+    let count = 0
+    for (let y = 0; y <= Math.min(h - 1, radius); y += 1) if (horizontal[y * w + x]) count += 1
+    for (let y = 0; y < h; y += 1) {
+      const size = Math.min(h - 1, y + radius) - Math.max(0, y - radius) + 1
+      vertical[y * w + x] = mode === 'dilate' ? (count > 0 ? 1 : 0) : (count === size ? 1 : 0)
+      const entering = y + radius + 1
+      if (entering < h) count += horizontal[entering * w + x] ? 1 : 0
+      const leaving = y - radius
+      if (leaving >= 0) count -= horizontal[leaving * w + x] ? 1 : 0
     }
   }
-  return result
+  return vertical
+}
+
+function dilate(mask, w, h, radius) {
+  return morph(mask, w, h, radius, 'dilate')
 }
 
 function erode(mask, w, h, radius) {
-  const inverted = new Uint8Array(w * h)
-  for (let i = 0; i < mask.length; i += 1) inverted[i] = mask[i] ? 0 : 1
-  const grown = dilate(inverted, w, h, radius)
-  const result = new Uint8Array(w * h)
-  for (let i = 0; i < grown.length; i += 1) result[i] = grown[i] ? 0 : 1
-  return result
+  return morph(mask, w, h, radius, 'erode')
 }
 
 function buildMapArea(mask, w, h, cellSize) {
@@ -569,13 +623,15 @@ for (let featureIndex = 0; featureIndex < collection.features.length; featureInd
   }
   const code = Number(feature.properties?.code)
   const sub = String(feature.properties?.sub ?? '0')
-  const klass = byName.get(symbolSubclasses.get(`${code}.${sub}`) ?? symbolClasses.get(code))
+  const entry = symbolSubclasses.get(`${code}.${sub}`) ?? symbolClasses.get(code)
+  const klass = entry ? byName.get(entry.name) : null
   if (!klass) {
     unmappedFeatures += 1
     continue
   }
   mappedFeatures += 1
-  rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass))
+  const stroke = entry.stroke ?? 0
+  rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass, stroke))
 }
 
 const whiteForest = byName.get('forest_runnable')
@@ -600,18 +656,21 @@ if (boundary) await fs.writeFile(path.join(outputDir, 'map-area.bin'), boundary.
 const legend = {
   formatVersion: 1,
   encoding: 'unsigned 8-bit class ID; row-major; rows north to south',
-  rasterization: 'polygon cell-centre fill; lines sampled at less than half-cell intervals; points assigned to containing cell; repeated map meridians excluded; white map areas inside the estimated map footprint filled as forest_runnable',
+  rasterization: 'polygon scanline fill; lines sampled at less than half-cell intervals and bridged at diagonal steps so they stay 4-connected; points assigned to containing cell; repeated map meridians excluded; white map areas inside the estimated map footprint filled as forest_runnable',
   defaultClass: 0,
   overlapRule: 'higher class priority wins; equal priority uses the later OCAD feature',
   excludedMapGridLines: meridianDetection.method,
   excludedLegendAreas: 'exclude features outside the densest map-content region when they are spatially associated with an explicit legend title (e.g. Legend, Legenda, Llegenda, Légende, Leyenda)',
   classes: classes.map((item) => ({ ...item, cells: touchedClasses[item.id] })),
-  symbolMapping: Object.fromEntries([...symbolClasses].sort(([a], [b]) => a - b)),
-  symbolSubclasses: Object.fromEntries([...symbolSubclasses].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))),
+  symbolMapping: Object.fromEntries([...symbolClasses].sort(([a], [b]) => a - b).map(([code, entry]) => [code, entry.name])),
+  lineWidths: Object.fromEntries([...symbolClasses].filter(([, entry]) => entry.stroke).sort(([a], [b]) => a - b).map(([code, entry]) => [code, entry.stroke])),
+  symbolSubclasses: Object.fromEntries([...symbolSubclasses].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([key, entry]) => [key, entry.name])),
 }
 const metadata = {
   source: path.basename(mapDir),
   width, height, resolution,
+  dtmResolution: dtm.resolution,
+  cellRatio,
   crs: dtm.crs,
   origin: dtm.origin,
   extent: dtm.extent,

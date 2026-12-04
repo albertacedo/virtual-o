@@ -20,6 +20,7 @@ const options = {
   autoAlign: false,
   autoSearchRadius: null,
   dtm: null,
+  classCellSize: null,
 }
 
 function usage() {
@@ -33,6 +34,7 @@ Options:
   --auto-align               Refine the placement against the DTM contours and streams
   --auto-search-radius <m>   Translation search radius for --auto-align
   --dtm <file-or-dir>        Source GeoTIFF or prepared DTM directory; otherwise auto-select provider
+  --class-cell-size <m>      Class raster cell size; must divide the DTM cell (default: 1 m)
   --help                     Show this help
 
 Methods are tried from the most to the least precise: OCAD internal georeferencing,
@@ -55,12 +57,13 @@ for (let index = 0; index < args.length; index += 1) {
       '--location': 'location',
       '--dtm': 'dtm',
       '--auto-search-radius': 'autoSearchRadius',
+      '--class-cell-size': 'classCellSize',
     }[arg]
     if (!key) throw new Error(`unknown option: ${arg}`)
     const value = args[++index]
     if (!value || value.startsWith('--')) throw new Error(`${arg} requires a value`)
-    options[key] = key === 'autoSearchRadius' ? Number(value) : path.resolve(value)
-    if (key === 'autoSearchRadius' && !Number.isFinite(options[key])) throw new Error(`${arg} must be numeric`)
+    options[key] = key === 'autoSearchRadius' || key === 'classCellSize' ? Number(value) : path.resolve(value)
+    if ((key === 'autoSearchRadius' || key === 'classCellSize') && !(options[key] > 0)) throw new Error(`${arg} must be a positive number`)
   } else if (options.input) {
     throw new Error(`unexpected argument: ${arg}`)
   } else {
@@ -282,6 +285,8 @@ if (options.autoAlign || needsAutoAlign) {
   console.log(`\n== Automatic alignment ==\nReport: ${reportPath}\nOverlay: ${overlayPath}`)
 }
 
-run('Rasterise terrain classes', 'tools/phase1/rasterize-classes.mjs', [mapDir, dtmDir, classesDir])
+const rasterArgs = [mapDir, dtmDir, classesDir]
+if (options.classCellSize !== null) rasterArgs.push(`--cell-size=${options.classCellSize}`)
+run('Rasterise terrain classes', 'tools/phase1/rasterize-classes.mjs', rasterArgs)
 run('Build map.bundle', 'tools/phase1/build-bundle.mjs', [mapDir, dtmDir, bundleDir, classesDir])
 console.log(`\nPipeline complete. Bundle: ${bundleDir}`)

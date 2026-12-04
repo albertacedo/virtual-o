@@ -7,7 +7,7 @@ using UnityEngine;
 namespace VirtualO
 {
     /// <summary>
-    /// Reader for the version 1 map.bundle written by the Virtual-O Node pipeline.
+    /// Reader for the version 1 and 2 map.bundle written by the Virtual-O Node pipeline.
     /// Grids are row-major with row 0 at the north edge, matching the bundle contract.
     /// </summary>
     public sealed class MapBundle
@@ -24,14 +24,22 @@ namespace VirtualO
         public double MapWidth;
         public double MapHeight;
 
-        /// <summary>Grid shared by the heightmap and the class raster.</summary>
+        /// <summary>Heightmap grid: one Float32 elevation per cell.</summary>
         public int Width;
         public int Height;
         public float CellSize;
         public float[] Heights;
+
+        /// <summary>
+        /// Class raster grid. It may be finer than the heightmap (version 2 and later): a
+        /// 5 m cell cannot hold a 3 m path, so the classes use their own cell size.
+        /// </summary>
+        public int ClassWidth;
+        public int ClassHeight;
+        public float ClassCellSize;
         public byte[] Classes;
 
-        /// <summary>North-west corner of the grid, in projected metres.</summary>
+        /// <summary>North-west corner of the class grid, in projected metres.</summary>
         public double ClassWest;
         public double ClassNorth;
 
@@ -55,8 +63,8 @@ namespace VirtualO
                 bundle.ClassColors[index] = new Color32(119, 119, 119, 255);
             var manifest = ReadObject(Path.Combine(bundle.Directory, "manifest.json"));
             bundle.BundleVersion = (int)Number(manifest, "bundleVersion", 0);
-            if (bundle.BundleVersion != 1)
-                throw new InvalidDataException($"Unsupported bundleVersion {bundle.BundleVersion}; this importer reads version 1.");
+            if (bundle.BundleVersion != 1 && bundle.BundleVersion != 2)
+                throw new InvalidDataException($"Unsupported bundleVersion {bundle.BundleVersion}; this importer reads versions 1 and 2.");
 
             var source = Object(manifest, "source");
             bundle.SourceFile = Text(source, "file", "");
@@ -93,9 +101,19 @@ namespace VirtualO
             if (classes != null)
             {
                 var classMetadata = ReadObject(Path.Combine(bundle.Directory, Text(classes, "metadata", "terrain/metadata.json")));
-                if ((int)Number(classMetadata, "width", 0) != bundle.Width || (int)Number(classMetadata, "height", 0) != bundle.Height)
-                    throw new InvalidDataException("The class raster grid does not match the heightmap grid.");
-                bundle.Classes = ReadBytes(Path.Combine(bundle.Directory, Text(classes, "file", "terrain/classes.bin")), bundle.Width * bundle.Height);
+                bundle.ClassWidth = (int)Number(classMetadata, "width", 0);
+                bundle.ClassHeight = (int)Number(classMetadata, "height", 0);
+                // Version 1 wrote the classes on the heightmap grid; the field is new in 2.
+                bundle.ClassCellSize = (float)Number(classMetadata, "resolution", bundle.CellSize);
+                if (bundle.ClassWidth <= 0 || bundle.ClassHeight <= 0 || bundle.ClassCellSize <= 0)
+                    throw new InvalidDataException("terrain/metadata.json has no usable class grid.");
+                var classOrigin = Object(classMetadata, "origin");
+                bundle.ClassWest = Number(classOrigin, "easting", bundle.MapWest);
+                bundle.ClassNorth = Number(classOrigin, "northing", bundle.MapNorth);
+                if (Mathf.Abs((float)(bundle.ClassWidth * bundle.ClassCellSize - bundle.MapWidth)) > bundle.ClassCellSize ||
+                    Mathf.Abs((float)(bundle.ClassHeight * bundle.ClassCellSize - bundle.MapHeight)) > bundle.ClassCellSize)
+                    throw new InvalidDataException("The class raster does not cover the map extent.");
+                bundle.Classes = ReadBytes(Path.Combine(bundle.Directory, Text(classes, "file", "terrain/classes.bin")), bundle.ClassWidth * bundle.ClassHeight);
                 var legend = ReadObject(Path.Combine(bundle.Directory, Text(classes, "legend", "terrain/legend.json")));
                 if (legend != null && legend.TryGetValue("classes", out var list) && list is List<object> entries)
                 {
@@ -125,10 +143,10 @@ namespace VirtualO
         public int ClassAt(Vector3 world)
         {
             if (Classes == null) return 0;
-            var column = Mathf.FloorToInt((float)((world.x - ClassWest) / CellSize));
-            var row = Mathf.FloorToInt((float)((ClassNorth - world.z) / CellSize));
-            if (column < 0 || column >= Width || row < 0 || row >= Height) return 0;
-            return Classes[row * Width + column];
+            var column = Mathf.FloorToInt((float)((world.x - ClassWest) / ClassCellSize));
+            var row = Mathf.FloorToInt((float)((ClassNorth - world.z) / ClassCellSize));
+            if (column < 0 || column >= ClassWidth || row < 0 || row >= ClassHeight) return 0;
+            return Classes[row * ClassWidth + column];
         }
 
         /// <summary>Bilinear elevation in metres at a projected position (x easting, z northing).</summary>

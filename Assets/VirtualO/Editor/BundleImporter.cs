@@ -68,8 +68,8 @@ namespace VirtualO.EditorTools
         static Texture2D CreateClassDrape(MapBundle bundle, string folder)
         {
             if (!bundle.HasClasses) return null;
-            var width = Mathf.Max(1, Mathf.RoundToInt((float)(bundle.MapWidth / bundle.CellSize)));
-            var height = Mathf.Max(1, Mathf.RoundToInt((float)(bundle.MapHeight / bundle.CellSize)));
+            var width = bundle.ClassWidth;
+            var height = bundle.ClassHeight;
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, true, false)
             {
                 name = "classes-color",
@@ -97,7 +97,7 @@ namespace VirtualO.EditorTools
         static Texture2D CreateClassTexture(MapBundle bundle, string folder)
         {
             if (!bundle.HasClasses) return null;
-            var texture = new Texture2D(bundle.Width, bundle.Height, TextureFormat.R8, false, true)
+            var texture = new Texture2D(bundle.ClassWidth, bundle.ClassHeight, TextureFormat.R8, false, true)
             {
                 name = "classes",
                 wrapMode = TextureWrapMode.Clamp,
@@ -207,7 +207,7 @@ namespace VirtualO.EditorTools
             world.classTexture = classes;
             world.classOrigin = new Vector3(
                 (float)(bundle.ClassWest - bundle.MapWest), 0f, (float)(bundle.ClassNorth - bundle.MapNorth));
-            world.cellSize = bundle.CellSize;
+            world.cellSize = bundle.ClassCellSize;
             world.classNames = bundle.ClassNames;
             world.Cache();
 
@@ -263,10 +263,11 @@ namespace VirtualO.EditorTools
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(scenePath, true) };
 
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                "Virtual-O: {0}\n  extent {1:0.0} x {2:0.0} m, elevation {3:0.00}-{4:0.00} m x{13:0.##}\n  grid {5} x {6} at {7:0.0} m ({8} classes)\n  spawn {9:0.0}, {10:0.0} on {11}\n  scene {12}",
+                "Virtual-O: {0}\n  extent {1:0.0} x {2:0.0} m, elevation {3:0.00}-{4:0.00} m x{13:0.##}\n  height grid {5} x {6} at {7:0.0} m, class grid {14} x {15} at {16:0.0} m ({8} classes)\n  spawn {9:0.0}, {10:0.0} on {11}\n  scene {12}",
                 bundle.SourceFile, bundle.MapWidth, bundle.MapHeight, min, max,
                 bundle.Width, bundle.Height, bundle.CellSize, classes != null ? bundle.ClassNames.Length : 0,
-                local.x, local.z, bundle.ClassName(bundle.ClassAt(spawn)), scenePath, ElevationScale));
+                local.x, local.z, bundle.ClassName(bundle.ClassAt(spawn)), scenePath, ElevationScale,
+                bundle.ClassWidth, bundle.ClassHeight, bundle.ClassCellSize));
             return scenePath;
         }
 

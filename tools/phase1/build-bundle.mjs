@@ -57,34 +57,61 @@ if (georef.transform) {
 
 let classes = null
 let classMetadata = null
+let classRatio = 1
 let crop = null
+let classCrop = null
 if (classesDir) {
   classMetadata = await readJson(path.join(classesDir, 'metadata.json'))
-  if (classMetadata.width !== dtm.width || classMetadata.height !== dtm.height ||
-      classMetadata.resolution !== dtm.resolution || classMetadata.crs !== dtm.crs ||
+  // The class raster may be finer than the DTM: the DTM cell size must be an integer
+  // multiple of the class cell size so both grids share the same extent and crop.
+  classRatio = dtm.resolution / classMetadata.resolution
+  if (!Number.isInteger(classRatio) || classRatio < 1) {
+    throw new Error(`class raster cell size ${classMetadata.resolution} m must divide the ${dtm.resolution} m DTM cell`)
+  }
+  if (classMetadata.width !== dtm.width * classRatio || classMetadata.height !== dtm.height * classRatio ||
+      classMetadata.crs !== dtm.crs ||
       classMetadata.extent.west !== dtm.extent.west || classMetadata.extent.north !== dtm.extent.north ||
       classMetadata.origin.easting !== dtm.origin.easting || classMetadata.origin.northing !== dtm.origin.northing) {
-    throw new Error('class raster grid does not match the DTM grid')
+    throw new Error('class raster grid does not cover the same extent as the DTM grid')
   }
   const classBytes = await fs.stat(path.join(classesDir, 'classes.bin'))
-  if (classBytes.size !== dtm.width * dtm.height) throw new Error('class raster byte size does not match its grid dimensions')
+  if (classBytes.size !== classMetadata.width * classMetadata.height) throw new Error('class raster byte size does not match its grid dimensions')
 
   // The class raster records the bounding box of the real map content: the non-text
   // objects left after excluding map furniture. Crop every layer to it, so the paper
   // margin, the detached legend and the empty gap between them are not playable world.
-  const cells = classMetadata.contentCells
-  if (cells) {
-    const inside = [cells.minCol, cells.maxCol, cells.minRow, cells.maxRow].every(Number.isInteger) &&
-      cells.minCol >= 0 && cells.maxCol < dtm.width && cells.minRow >= 0 && cells.maxRow < dtm.height &&
-      cells.minCol <= cells.maxCol && cells.minRow <= cells.maxRow
-    if (!inside) throw new Error(`class raster content cells are outside the DTM grid: ${JSON.stringify(cells)}`)
-    crop = { ...cells, width: cells.maxCol - cells.minCol + 1, height: cells.maxRow - cells.minRow + 1 }
+  // The box is snapped outward to the DTM grid so the heightmap crop stays cell-aligned;
+  // the class raster is cropped to the same metres at its own, finer cell size.
+  const bounds = classMetadata.contentBounds
+  if (bounds) {
+    const clampCol = (value) => Math.max(0, Math.min(dtm.width - 1, value))
+    const clampRow = (value) => Math.max(0, Math.min(dtm.height - 1, value))
+    crop = {
+      minCol: clampCol(Math.floor((bounds.west - dtm.extent.west) / dtm.resolution)),
+      maxCol: clampCol(Math.floor((bounds.east - dtm.extent.west) / dtm.resolution)),
+      minRow: clampRow(Math.floor((dtm.extent.north - bounds.north) / dtm.resolution)),
+      maxRow: clampRow(Math.floor((dtm.extent.north - bounds.south) / dtm.resolution)),
+    }
+    if (crop.minCol > crop.maxCol || crop.minRow > crop.maxRow) {
+      throw new Error(`class raster content bounds are outside the DTM grid: ${JSON.stringify(bounds)}`)
+    }
+    crop.width = crop.maxCol - crop.minCol + 1
+    crop.height = crop.maxRow - crop.minRow + 1
+    classCrop = {
+      minCol: crop.minCol * classRatio,
+      maxCol: (crop.maxCol + 1) * classRatio - 1,
+      minRow: crop.minRow * classRatio,
+      maxRow: (crop.maxRow + 1) * classRatio - 1,
+    }
+    classCrop.width = classCrop.maxCol - classCrop.minCol + 1
+    classCrop.height = classCrop.maxRow - classCrop.minRow + 1
   }
 
   classes = {
     file: 'terrain/classes.bin',
     metadata: 'terrain/metadata.json',
     legend: 'terrain/legend.json',
+    resolution: classMetadata.resolution,
     encoding: 'unsigned 8-bit class ID; row-major; rows north to south',
   }
 }
@@ -189,26 +216,33 @@ if (crop) {
   }, null, 2)}\n`)
 
   const sourceClasses = await fs.readFile(path.join(classesDir, 'classes.bin'))
-  const croppedClasses = cropBuffer(sourceClasses, dtm.width, crop, 1)
+  const croppedClasses = cropBuffer(sourceClasses, classMetadata.width, classCrop, 1)
   const counts = new Uint32Array(256)
   for (const id of croppedClasses) counts[id] += 1
   let mapAreaCells = null
   try {
-    const area = cropBuffer(await fs.readFile(path.join(classesDir, 'map-area.bin')), dtm.width, crop, 1)
+    const area = cropBuffer(await fs.readFile(path.join(classesDir, 'map-area.bin')), classMetadata.width, classCrop, 1)
     mapAreaCells = area.reduce((sum, value) => sum + (value ? 1 : 0), 0)
   } catch {
     // A run without the white-forest footprint has no map-area.bin.
   }
   const terrainMetadata = {
     ...classMetadata,
-    width: crop.width,
-    height: crop.height,
+    width: classCrop.width,
+    height: classCrop.height,
     origin: bundleOrigin,
     extent: bundleExtent,
     classifiedCells: counts.reduce((sum, count, id) => sum + (id ? count : 0), 0),
     unclassifiedCells: counts[0],
-    totalCells: crop.width * crop.height,
-    croppedFrom,
+    totalCells: classCrop.width * classCrop.height,
+    croppedFrom: {
+      width: classMetadata.width,
+      height: classMetadata.height,
+      resolution: classMetadata.resolution,
+      extent: dtm.extent,
+      columns: [classCrop.minCol, classCrop.maxCol],
+      rows: [classCrop.minRow, classCrop.maxRow],
+    },
   }
   if (terrainMetadata.whiteForest) {
     terrainMetadata.whiteForest = {
@@ -240,7 +274,7 @@ const vectors = await writeVectors(path.join(bundleDir, 'vectors', 'objects.geoj
 await copy(path.join(mapDir, 'map.png'), path.join(bundleDir, 'drape', 'map.png'))
 
 const manifest = {
-  bundleVersion: 1,
+  bundleVersion: 2,
   source: { file: mapInfo.source.file, sha256: mapInfo.source.sha256 },
   crs: georef.crs,
   origin: bundleOrigin,
@@ -254,6 +288,7 @@ const manifest = {
     mapContent: {
       bounds: classMetadata.contentBounds,
       cells: classMetadata.contentCells,
+      cellSize: classMetadata.resolution,
       method: classMetadata.contentMethod,
     },
   } : {}),
@@ -279,8 +314,8 @@ await fs.writeFile(path.join(bundleDir, 'manifest.json'), `${JSON.stringify(mani
 console.log(`  wrote ${path.join(bundleDir, 'manifest.json')}`)
 console.log(`  map extent is covered by the DTM: ${covers}`)
 if (crop) {
-  console.log(`  cropped to map content: ${crop.width} x ${crop.height} cells at ${dtm.resolution} m ` +
-    `(${bundleExtent.east - bundleExtent.west} x ${bundleExtent.north - bundleExtent.south} m) ` +
-    `from ${dtm.width} x ${dtm.height}`)
+  console.log(`  cropped to map content: ${classCrop.width} x ${classCrop.height} class cells at ${classMetadata.resolution} m ` +
+    `(${bundleExtent.east - bundleExtent.west} x ${bundleExtent.north - bundleExtent.south} m), ` +
+    `heightmap ${crop.width} x ${crop.height} at ${dtm.resolution} m`)
   console.log(`  vectors kept: ${vectors.kept}/${vectors.total}`)
 }

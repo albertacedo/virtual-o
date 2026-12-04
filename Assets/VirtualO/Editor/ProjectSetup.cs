@@ -134,14 +134,14 @@ namespace VirtualO.EditorTools
             var layers = data.terrainLayers;
             Check(layers != null && layers.Length == 1 && layers[0].diffuseTexture != null, "the terrain has no ground layer");
             var groundTexture = layers[0].diffuseTexture;
-            var expectedWidth = Mathf.RoundToInt((float)(bundle.MapWidth / bundle.CellSize));
-            var expectedHeight = Mathf.RoundToInt((float)(bundle.MapHeight / bundle.CellSize));
+            var expectedWidth = Mathf.RoundToInt((float)(bundle.MapWidth / bundle.ClassCellSize));
+            var expectedHeight = Mathf.RoundToInt((float)(bundle.MapHeight / bundle.ClassCellSize));
             Check(Mathf.Abs(groundTexture.width - expectedWidth) <= 1 && Mathf.Abs(groundTexture.height - expectedHeight) <= 1,
                 $"the ground texture is {groundTexture.width}x{groundTexture.height} px, the map extent is {expectedWidth}x{expectedHeight} cells");
 
             var world = UnityEngine.Object.FindFirstObjectByType<BundleWorld>();
             Check(world != null, "the scene has no BundleWorld");
-            Check(world.classTexture != null && world.classTexture.width == bundle.Width && world.classTexture.height == bundle.Height,
+            Check(world.classTexture != null && world.classTexture.width == bundle.ClassWidth && world.classTexture.height == bundle.ClassHeight,
                 "the class texture does not match the bundle grid");
 
             var player = UnityEngine.Object.FindFirstObjectByType<FirstPersonWalker>();
@@ -173,7 +173,8 @@ namespace VirtualO.EditorTools
 
             Check(UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline != null, "no render pipeline is assigned");
 
-            Debug.Log($"Virtual-O: verify ok — {bundle.Width}x{bundle.Height} grid at {bundle.CellSize} m, " +
+            Debug.Log($"Virtual-O: verify ok — height {bundle.Width}x{bundle.Height} at {bundle.CellSize} m, " +
+                      $"classes {bundle.ClassWidth}x{bundle.ClassHeight} at {bundle.ClassCellSize} m, " +
                       $"ground {groundTexture.width}x{groundTexture.height} px, " +
                       $"terrain {data.size.x:0.0}x{data.size.z:0.0} m, elevation {terrain.transform.position.y:0.00}-" +
                       $"{terrain.transform.position.y + data.size.y:0.00} m, spawn on {className}, scene {scenePath}");
