@@ -22,8 +22,9 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
    verified anchor/affine transform, or a rough location hint — then refines the placement by
    fitting the map's own contours and streams to the DTM. It selects the terrain provider from
    the CRS (ICGC, IGN or Kartverket) and downloads the DTM for the extent.
-3. Prepares a Float32 heightmap, rasterises the map symbols into one terrain class per cell,
-   and filters meridian lines, detached legends and the white forest around them.
+3. Prepares a Float32 heightmap, rasterises the map symbols into one terrain class per class
+   cell (1 m, finer than the DTM) with real line widths, and filters meridian lines, detached
+   legends and the white forest around them.
 4. Builds a validated `map.bundle` with a manifest, heightmap, vectors, drape, class raster
    and legend, cropped to the map content so the legend, the grid lines and the empty paper
    margin are not playable world.

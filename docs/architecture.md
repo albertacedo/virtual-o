@@ -44,8 +44,8 @@ documented in [Phase 0 handoff](phase0-handoff.md).
 | `tools/phase1/download-kartverket-dtm.mjs` | Requests one 1 km Kartverket WCS tile. |
 | `tools/phase1/prepare-dtm.mjs` | Parses tiled LZW and uncompressed strip GeoTIFF, and ArcGrid, into `heightmap.bin`, `heightmap.pgm` and `metadata.json`. |
 | `tools/phase1/align-to-dtm.mjs` | Fits a similarity transform (translation, uniform scale, rotation) by minimising the DTM elevation spread along contours and maximising the stream bank depth; writes a georeferencing config, a Markdown report and an optional comparison PNG. |
-| `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table and the geometric filters (meridian grid, detached legend, white-forest footprint); writes `classes.bin`, `legend.json`, `metadata.json` and `map-area.bin`. |
-| `tools/phase1/build-bundle.mjs` | Validates CRS compatibility, class-grid alignment and DTM coverage, crops the heightmap, class raster and vectors to the map content recorded by the rasteriser, then assembles `map.bundle` and its `manifest.json`. |
+| `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table, the ISOM stroke widths and the geometric filters (meridian grid, detached legend, white-forest footprint); rasterises on its own class grid (`--cell-size`, default 1 m), writes `classes.bin`, `legend.json`, `metadata.json` and `map-area.bin`. |
+| `tools/phase1/build-bundle.mjs` | Validates CRS compatibility, grid alignment and DTM coverage, crops the heightmap (DTM grid), the class raster (class grid) and the vectors to the map content recorded by the rasteriser, then assembles `map.bundle` and its `manifest.json`. |
 | `tools/phase1/build-map.mjs` | Orchestrates the stages, resolves the placement method, runs the automatic alignment when requested or when a location hint is used, enforces the resume and reuse rules, and stops with an explanation when human input is missing. |
 
 ## Data
@@ -66,31 +66,41 @@ the ignored output directory; only the small georeferencing JSON files are commi
 ```text
 map.bundle/
   manifest.json            version, source hash, CRS, map-content origin and extent
-  height/heightmap.bin     Float32, row-major, rows north to south
+  height/heightmap.bin     Float32, row-major, rows north to south (DTM grid)
   height/metadata.json     grid, resolution, origin, CRS, elevation range
   vectors/objects.geojson  OCAD objects that intersect the map content, projected metres
   drape/map.png            full-sheet rendering, cropped to the object bounds
-  terrain/classes.bin      unsigned 8-bit class ID per map-content cell
-  terrain/legend.json      class names, colours, symbol mapping, priorities, counts
+  terrain/classes.bin      unsigned 8-bit class ID per class cell
+  terrain/legend.json      class names, colours, symbol mapping, strokes, priorities, counts
   terrain/metadata.json    class grid, mask counts, detection rules
 ```
 
-The bundle is version 1. `manifest.json` records the source file hash, the CRS, the local
+The bundle is version 2. `manifest.json` records the source file hash, the CRS, the local
 origin, the projected extent, the heightmap encoding and the known limitations. The extent
 is the **map content**: the bounding box of every non-text object left after the rasteriser
 removes map furniture — the meridian grid, the detached legend, captions and the empty paper
 margin. `build-bundle.mjs` crops the heightmap, the class raster and the vectors to that box,
 so a legend placed far from the map or an empty gap in the OCAD sheet does not become
 playable world. `manifest.mapContent` keeps the content bounds, the cell range and the
-method; `map.projectedExtent` is the cropped, cell-aligned extent, and the heightmap and
-class grids share it. The drape is the exception: it still covers the whole OCAD sheet
-because it is a rendering of the sheet, and the importer does not use it. The vectors keep
-projected metres. The Unity importer now places the world in **local** metres from the
-north-west corner: `x` is the easting minus the map origin, `z` the northing minus the map
-origin, so the map spans `x = 0..MapWidth` and `z = -MapHeight..0` and positions keep
-their float precision. The bundle still records the projected extent; only the Unity side
-applies the offset. `BundleImporter.ElevationScale` (1.0, real-world) is applied in the
-same step; exaggeration is pending play-testing.
+method; `map.projectedExtent` is the cropped, cell-aligned extent.
+
+The **heightmap and the class raster have different grids**. The heightmap stays on the DTM
+grid (5 m for Can Camps); the class raster uses its own, finer cell size (`--cell-size`,
+default 1 m, `manifest.classes.resolution`), because a 5 m cell cannot hold a 3 m path: the
+line steps diagonally from cell to cell and a walker drops out of it at every bend. Both
+grids share the same extent and origin, and the class cell size must divide the DTM cell
+size, so the crop is exact in both. Lines are burnt with their ISOM stroke width (3 m
+footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall) and diagonal steps are bridged so
+a line is 4-connected. See
+[ADR 0007](decisions/0007-class-raster-finer-than-the-heightmap.md). The drape is the
+exception: it still covers the whole OCAD sheet because it is a rendering of the sheet, and
+the importer does not use it. The vectors keep projected metres. The Unity importer now
+places the world in **local** metres from the north-west corner: `x` is the easting minus
+the map origin, `z` the northing minus the map origin, so the map spans `x = 0..MapWidth`
+and `z = -MapHeight..0` and positions keep their float precision. The bundle still records
+the projected extent; only the Unity side applies the offset.
+`BundleImporter.ElevationScale` (1.0, real-world) is applied in the same step; exaggeration
+is pending play-testing.
 
 Georeferencing can be a pure anchor translation, an affine transform, or an automatic
 similarity. The affine form is needed when the OCAD map is rotated relative to the projected
@@ -123,8 +133,8 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
 1. `manifest.json` is read first; an unknown `bundleVersion` or an unsupported grid aborts
    the import before any asset is created.
 2. The terrain is built on the **map extent** (2640 × 3190 m for Can Camps: the map content,
-   528 × 638 cells at 5 m, inside the rotated north-up extent), with
-   heights resampled from the DTM grid, which may extend beyond the map. Unity
+   inside the rotated north-up extent), with heights resampled from the 528 × 638 DTM grid
+   at 5 m, which may extend beyond the map. Unity
    grows a terrain from its transform towards +X and +Z and numbers its heightmap rows from
    the southern edge, so the transform sits on the south-west corner,
    `(0, min, -MapHeight)` in **local** metres (x east, z south from the north-west
@@ -136,12 +146,13 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    turns into a mirror. The terrain geometry uses a 1 px heightmap pixel error so the
    patches do not crack when the camera moves.
 3. `drape/map.png` is still in the bundle, but the importer now builds the ground texture
-   from `terrain/classes.bin` and the legend colours (528 × 638 px for Can Camps, sampled
-   with the same `ClassAt` the walker uses), so the ground reads as the rasterised terrain
-   classes instead of the OCAD photo. The drape still covers the whole OCAD sheet; the
-   heightmap, class raster and vectors are cropped to the map content. The R8 `classes`
-   texture is sampled by `BundleWorld` for gameplay lookups; movement speed and blocking
-   come from `TerrainClassRules`, never from ground colours.
+   from `terrain/classes.bin` and the legend colours, at the **class grid** resolution
+   (2640 × 3190 px at 1 m for Can Camps, sampled with the same `ClassAt` the walker uses),
+   so the ground reads as the rasterised terrain classes instead of the OCAD photo and the
+   paths stay continuous. The drape still covers the whole OCAD sheet; the heightmap,
+   class raster and vectors are cropped to the map content. The R8 `classes` texture is
+   sampled by `BundleWorld` for gameplay lookups at the same 1 m cells; movement speed and
+   blocking come from `TerrainClassRules`, never from ground colours.
 5. The player is a `CharacterController` whose speed and passability depend on the class
    under the player; the spawn picks a classified, walkable cell (runnable forest today).
 

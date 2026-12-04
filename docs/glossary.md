@@ -24,7 +24,9 @@ the domain and the docs, it belongs here. Do not explain a term twice: link to t
 | **Verified CRS override** | A checked EPSG code recorded for a map that preserves projected coordinates but has no CRS in its OCAD metadata (Bugeat). | `apply-crs-override.mjs` |
 | **Local coordinates** | Metres from the map's north-west corner: x east, z south, as the manifest records them. The Unity importer offsets projected coordinates by the map origin and works in these local metres (see [Architecture](architecture.md)). | `manifest.json` |
 | **Terrain class** | One of the IDs in `classes.bin`: open land, forest, water, road, cliff, building… A provisional symbol classification, not a movement rule. | `terrain/legend.json` |
-| **Class raster** | One unsigned byte per DTM cell in `terrain/classes.bin`, on exactly the same grid as the heightmap. | `rasterize-classes.mjs` |
+| **Class raster** | One unsigned byte per class cell in `terrain/classes.bin`, on the class grid, not on the heightmap grid. | `rasterize-classes.mjs` |
+| **Class grid** | The grid the class raster lives on: its own cell size (`--cell-size`, default 1 m), an integer division of the DTM cell, sharing the map extent and origin with the heightmap. | `terrain/metadata.json` |
+| **Stroke width** | The metres a line symbol is burnt into the class raster with — 3 m footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall — taken from ISOM at 1:10,000 because OCAD reports `lineWidth` 0. | `rasterize-classes.mjs` |
 | **Symbol mapping** | The table that turns OCAD symbol codes into terrain classes, with a priority for overlaps. | `rasterize-classes.mjs` |
 | **forest_runnable** | Class 29: white map areas inside the map footprint, which the Can Camps legend identifies as `Bosc` (runnable forest). | `terrain/legend.json` |
 | **Map footprint** | The closed coverage of non-text map objects with a 30 m closing radius. It bounds where the white-forest fill is allowed. | `map-area.bin` |

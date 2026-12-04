@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-04** (northern meridian remnants removed; the Can Camps bundle is rebuilt)_
+_Last updated: **2026-12-04** (terrain classes rasterised at 1 m with real line widths; the Can Camps visual check is closed)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -20,16 +20,14 @@ of every session and updated at the end — see
 
 ### Later
 
-- [ ] Visual verification of the cropped Can Camps world: re-import the rebuilt
-  `data/out/can-camps-affine/map.bundle` (automatic similarity transform) and press Play;
-  confirm the river sits in the valley, the contours match the relief and the map boundary is
-  reachable without falling off.
+- [ ] Tune the terrain-class movement speeds: in the Play test the forest feels faster than the path, because `TerrainClassRules` still carries provisional values. Decide the final table before moving the rules into bundle data.
 - [ ] If the Play test still shows a visible offset with the automatic transform, inspect the
   ICGC tile alignment and the contour/stream filters before changing the method; the
   automatic fit is a game placement, not a survey.
 - [ ] Decide the final elevation scale and player speed: the importer uses real-world heights
-  (`BundleImporter.ElevationScale` = 1.0) and the player speed is still x2; the map is now
-  the content (2,640 × 3,190 m for Can Camps), so tune both after a Play test.
+  (`BundleImporter.ElevationScale` = 1.0) and the player speed is a temporary x5
+  (`FirstPersonWalker.speedMultiplier`); the map is now the content (2,640 × 3,190 m for Can
+  Camps), so tune both after a Play test.
 - [ ] Decide whether the world edge needs a margin or an invisible barrier: the terrain now
   ends at the map boundary, so the player can walk off it.
 - [ ] Crop the DTM acquisition and the drape to the map content: the DTM is still downloaded
@@ -47,10 +45,13 @@ of every session and updated at the end — see
 
 ### Housekeeping
 
+- [ ] Save the two play-test screenshots of the cropped Can Camps world into `docs/assets/screenshots/` and link them from the session note; they only exist in the chat so far.
 - [ ] Translate the remaining Catalan sections of `docs/phase0-handoff.md` to English; it is the only page that still breaks the language rule.
 
 ## Done
 
+- [x] Closed the visual verification of the cropped Can Camps world: the map reads well, the river sits in the valley and the boundary is reachable. The user accepted it and asked to leave the world edge for later; the temporary play-test speed is now x5 (`FirstPersonWalker.speedMultiplier`).
+- [x] Rasterised terrain classes on their own, finer grid: `rasterize-classes.mjs` takes `--cell-size` (default 1 m, must divide the DTM cell), so Can Camps classes are 2,640 × 3,190 cells at 1 m while the heightmap stays 528 × 638 at 5 m. Lines are burnt with their ISOM stroke width (3 m footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall) and diagonal steps are bridged so they stay 4-connected; polygons use a scanline fill and the white-forest closing a sliding-window morphology, keeping the sheet at ~2.5 s. Bundle version 2 records `classes.resolution` and the importer reads both versions. Verified numerically: footpath centreline gaps 397 → 2, diagonal-only footpath cells 0.64 % → 0.03 %, white forest 880,447 cells inside a 6,502,915-cell footprint; the class preview shows continuous paths at 4× zoom. See [ADR 0007](decisions/0007-class-raster-finer-than-the-heightmap.md).
 - [x] Fixed two northern meridian remnants. Investigating `meridianSpacingFamilies`, `classes/metadata.json` and the class raster showed both survivors are short straight vertical fragments (not part of any feature that reached the 18% height threshold): feature 8079, a separate 271 m `306` segment in the north-west on an unoccupied lattice slot, and feature 8054, a 35 m duplicate at the same X as detected meridian 8053. `rasterize-classes.mjs` now, after building each lattice family, also excludes straight vertical lines of at least 20 m that are collinear with a detected meridian or an unoccupied lattice slot; slots already covered by a detected meridian are ignored so real features running parallel to the grid are kept (a 44 m `201` cliff at X+2.6 m is not removed). Detection stays purely geometric, never by symbol code or colour; metadata gains `excludedMeridianFragments`, `meridianCandidates` and `meridianFragmentFeatures`. Can Camps excludes 19 grid features (17 + 2) and 101 legend features; the bundle is rebuilt (`528 x 638` cells at 5 m, `2640 x 3190 m`, `minCol 1 maxCol 528 minRow 9 maxRow 646`, mapped 5085, `excludedFeatures` 120, `classifiedCells` 261185, `forest_runnable` 35981). `tasks.ps1 -Check` passes. Pending visual confirmation in Unity.
 - [x] Replaced the manual Can Camps control-point transform with an automatic similarity fitted to the map's own contours and streams: contour flatness 1.713 -> 1.501 m and stream valley 2.176 -> 2.841 m, with no manual point checking. Added `align-to-dtm.mjs`, the documented location-method resolver `map-location.mjs`, and `--auto-align`/`--location` in `build-map.mjs`; validated a 500 m and a 1 km location hint, rebuilt the bundle, saved the comparison image at `docs/assets/screenshots/2026-12-04-can-camps-auto-alignment.png`, and recorded [ADR 0006](decisions/0006-automatic-alignment-to-the-dtm.md). Visual verification of the rebuilt bundle is still pending.
 - [x] Integrated the Phase 0 OCAD pipeline and sample outputs into the Virtual-O repository; verified with `npm.cmd install` and `npm.cmd run phase0`.

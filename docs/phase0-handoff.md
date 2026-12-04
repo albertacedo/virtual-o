@@ -258,9 +258,10 @@ The bundle itself is cropped to the **map content**: `rasterize-classes.mjs` rec
 bounding box of every non-text object left after the meridian grid, the detached legend and
 the captions are removed, and `build-bundle.mjs` crops the heightmap, the class raster and
 the vectors to it. For Can Camps the OCAD sheet is 6,440.7 × 3,406.9 m but the bundle is
-2,640 × 3,190 m (528 × 638 cells at 5 m); the legend and the empty gap east of the map are
-not part of the world. The class raster and the heightmap share the cropped grid, and the
-importer does not use the drape.
+2,640 × 3,190 m; the legend and the empty gap east of the map are not part of the world.
+The heightmap keeps the DTM grid (528 × 638 cells at 5 m) and the class raster uses its own
+grid (2,640 × 3,190 cells at 1 m); both share the cropped extent. The importer does not use
+the drape.
 
 1. Posar un `.ocd` real de l’usuari a `data/input`.
 2. Executar la Fase 0.
@@ -359,25 +360,39 @@ is snapped outward to the ICGC 5 m grid, so no resampling is needed. After the a
 georeferencing the returned raster is 1,293 × 689 cells at 5 m, in EPSG:25831, with
 elevations from 85.71 m to 297.54 m.
 `build-bundle` confirms that it covers the full 6.46 × 3.44 km map.
-The class raster uses the DTM's 1,293 × 689 grid and 5 m cell size. It stores one unsigned
+The class raster has its **own grid**, finer than the DTM: `--cell-size` (default 1 m, it
+must divide the DTM cell) rasterises the full sheet at 6,465 × 3,445 cells for Can Camps and
+`build-bundle` crops it to the map content at 2,640 × 3,190 cells. It stores one unsigned
 8-bit ID per cell in `classes.bin`, with class names, provisional colours, symbol mappings,
-overlap priorities and per-class cell counts in `legend.json`; `metadata.json` records the
-grid and classified/unclassified totals. The latest Can Camps pass classified 264,169 cells
-and left 626,708 unclassified because no mapped terrain symbol covered them. Unmapped
-symbols (including contour lines, which are represented by the DTM) are not guessed. The
+stroke widths, overlap priorities and per-class cell counts in `legend.json`;
+`metadata.json` records the class grid, the DTM resolution, the ratio and the
+classified/unclassified totals. The latest Can Camps pass classified 6,530,078 cells and
+left 1,891,522 unclassified because no mapped terrain symbol covered them. Unmapped symbols
+(including contour lines, which are represented by the DTM) are not guessed. The
 classification describes map symbols only; it does not define movement speeds or game
-rules. `build-bundle` verifies grid alignment and byte count, then places the class raster
-under `terrain/`. The Unity importer samples that raster for movement and blocking.
+rules. `build-bundle` verifies the shared extent, the integer ratio and the byte count, then
+places the class raster under `terrain/`. The Unity importer samples that raster for movement
+and blocking and builds the ground texture from it at the same resolution.
+
+A 5 m cell cannot hold a 3 m path: the line would step diagonally from cell to cell, touch
+its neighbours only at the corner and disappear into the forest at every bend. Two rules
+keep lines readable on the fine grid. Each line is burnt with its ISOM **stroke width** in
+metres (OCAD reports `lineWidth` 0 for every feature, so the rasteriser carries the table:
+3 m footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall), and every diagonal step is
+bridged with the two orthogonal cells so the line stays 4-connected. Polygons use a
+scanline even-odd fill and the white-forest closing uses a separable sliding-window
+morphology, so the 1 m sheet still rasterises in a few seconds. On Can Camps the footpath
+centreline drops from 397 "lost in terrain" gaps at 5 m to 2 at 1 m.
 
 The Can Camps legend resolves the white-area question: its `Bosc` entry is a white swatch,
 so blank cells inside the mapped area mean runnable forest, not unknown terrain. The
 rasteriser therefore adds `forest_runnable` (class ID 29, priority 5) as a fallback. It
 rasterises every non-text, non-excluded object into a coverage mask, closes gaps up to 30 m
-(6 cells at 5 m), keeps the enclosed holes as the map footprint, and fills only
+(30 cells at 1 m), keeps the enclosed holes as the map footprint, and fills only
 unclassified cells inside it. The paper margin and the detached legend connect to the
 raster border and stay unclassified. `metadata.json` records the filled and footprint cell
 counts, `map-area.bin` stores the mask, and `--no-white-forest` disables the fill. The
-latest pass filled 36,244 white-forest cells inside a 261,993-cell footprint.
+latest full-sheet pass filled 880,447 white-forest cells inside a 6,502,915-cell footprint.
 
 Before burning line features, the rasteriser also checks for map meridians: long, nearly
 perfectly straight north/south lines that form a repeated, regularly spaced grid in projected
@@ -390,18 +405,18 @@ into a short piece or duplicated by a second object would otherwise survive; lat
 already covered by a detected meridian are ignored so a real feature that merely runs parallel
 to the grid is not removed.
 For Can Camps, it detected and excluded 17 grid lines in two spacing families (~250 m) plus
-two short collinear fragments; the water-class raster dropped from 7,881 to 3,421 cells while
-other water features remained.
+two short collinear fragments; the water class lost the grid lines while real water features
+remained.
 
 Legend material is filtered separately. The rasteriser looks for an explicit legend-title
 text (for example `Legend`, `Legende`, `Leyenda` or `Llegenda`), estimates the map-content
 footprint from the densest spatial cluster of objects, and excludes nearby features only when
 the title lies outside that footprint. This removes the detached legend samples, captions and
 scale furniture without treating an ordinary map label as a legend. For Can Camps, 101
-features associated with the detached `Llegenda` panel were excluded; the class raster now
-contains 225,788 classified cells. The anchor, estimated map-content bounds and exclusion
-counts are recorded in `metadata.json`. Maps without a recognizable external legend title
-are left unchanged by this rule.
+features associated with the detached `Llegenda` panel were excluded, and the surviving
+non-text objects define the map content the bundle is cropped to. The anchor, estimated
+map-content bounds and exclusion counts are recorded in `metadata.json`. Maps without a
+recognizable external legend title are left unchanged by this rule.
 
 ## One-command OCAD-to-bundle pipeline
 
@@ -416,8 +431,9 @@ It ingests the map, uses native projected coordinates when the OCAD file has a v
 selects a registered terrain provider, downloads terrain where the provider adapter supports
 it, prepares the DTM, rasterises known terrain symbols and builds `map.bundle`. To use an
 existing prepared DTM directory or source GeoTIFF, pass `--dtm`; output defaults to a new
-`data/out/<map>-pipeline/` directory. A non-empty output can be resumed only when it belongs
-to the same input map; unrelated output is never overwritten.
+`data/out/<map>-pipeline/` directory. The class raster is rasterised at 1 m by default; pass
+`--class-cell-size <m>` (it must divide the DTM cell) to change it. A non-empty output can be
+resumed only when it belongs to the same input map; unrelated output is never overwritten.
 
 Some maps need verified information that cannot be inferred safely. For example, Can Camps
 needs its surveyed anchor. Resume the paused run by passing the known inputs:

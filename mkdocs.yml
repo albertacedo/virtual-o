@@ -71,6 +71,7 @@ nav:
       - "0004 · Affine georeferencing for rotated maps": decisions/0004-affine-georeferencing-for-rotated-maps.md
       - "0005 · Crop the bundle to the map content": decisions/0005-crop-the-bundle-to-the-map-content.md
       - "0006 · Automatic alignment to the DTM from contours and streams": decisions/0006-automatic-alignment-to-the-dtm.md
+      - "0007 · Class raster finer than the heightmap": decisions/0007-class-raster-finer-than-the-heightmap.md
   - Backup: backup.md
   - Releases: releases.md
   - Moving to another machine: handover.md
