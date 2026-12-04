@@ -3,6 +3,7 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { readJson } from '../lib/read-json.mjs'
 
 const [mapArg, overrideArg] = process.argv.slice(2)
 if (!mapArg || !overrideArg) {
@@ -11,9 +12,9 @@ if (!mapArg || !overrideArg) {
 }
 
 const mapDir = path.resolve(mapArg)
-const override = JSON.parse(await fs.readFile(path.resolve(overrideArg), 'utf8'))
-const info = JSON.parse(await fs.readFile(path.join(mapDir, 'info.json'), 'utf8'))
-const objects = JSON.parse(await fs.readFile(path.join(mapDir, 'objects.geojson'), 'utf8'))
+const override = await readJson(path.resolve(overrideArg))
+const info = await readJson(path.join(mapDir, 'info.json'))
+const objects = await readJson(path.join(mapDir, 'objects.geojson'))
 if (!override.crs || !Number.isInteger(override.crs.code) || override.crs.code <= 0) {
   throw new Error('override must contain a valid positive crs.code')
 }

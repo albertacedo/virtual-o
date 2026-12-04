@@ -12,6 +12,7 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { readJson } from '../lib/read-json.mjs'
 
 function fail(message) {
   console.error(`\n  error: ${message}\n`)
@@ -30,8 +31,8 @@ if (!outputArg || !configArg) fail('usage: georeference.mjs <phase0-output-dir> 
 
 const outputDir = path.resolve(outputArg)
 const configPath = path.resolve(configArg)
-const config = JSON.parse(await fs.readFile(configPath, 'utf8'))
-const local = JSON.parse(await fs.readFile(path.join(outputDir, 'objects-local.geojson'), 'utf8'))
+const config = await readJson(configPath)
+const local = await readJson(path.join(outputDir, 'objects-local.geojson'))
 
 if (!config.crs) fail('config is missing crs')
 if (config.transform) {

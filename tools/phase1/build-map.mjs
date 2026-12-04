@@ -6,34 +6,61 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { resolveMapLocation, describeMethods } from './map-location.mjs'
+import { readJson } from '../lib/read-json.mjs'
 
 const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const args = process.argv.slice(2)
-const options = { input: null, output: null, georeference: null, crsOverride: null, dtm: null }
+const options = {
+  input: null,
+  output: null,
+  georeference: null,
+  crsOverride: null,
+  location: null,
+  autoAlign: false,
+  autoSearchRadius: null,
+  dtm: null,
+}
 
 function usage() {
   console.log(`Usage: npm run build-map -- [map.ocd] [options]
 
 Options:
   --output <dir>             Pipeline output directory (default: data/out/<map>-pipeline)
-  --georeference <json>      Verified anchor config for a map needing georeferencing
+  --georeference <json>      Verified anchor/transform config for a map needing georeferencing
   --crs-override <json>      Verified CRS for a map with preserved projected coordinates
+  --location <json>          Rough projected point or bbox used to download the DTM
+  --auto-align               Refine the placement against the DTM contours and streams
+  --auto-search-radius <m>   Translation search radius for --auto-align
   --dtm <file-or-dir>        Source GeoTIFF or prepared DTM directory; otherwise auto-select provider
   --help                     Show this help
 
-The command stops rather than guessing when georeferencing or a terrain source needs
-human input. It does not convert OCAD 9 or older files.`)
+Methods are tried from the most to the least precise: OCAD internal georeferencing,
+a verified georeferencing file, a rough location hint, and map-name geocoding (not
+implemented). The command stops rather than guessing when no method can place the map.
+It does not convert OCAD 9 or older files.
+
+${describeMethods()}`)
 }
 
 for (let index = 0; index < args.length; index += 1) {
   const arg = args[index]
   if (arg === '--help' || arg === '-h') { usage(); process.exit(0) }
+  if (arg === '--auto-align') { options.autoAlign = true; continue }
   if (arg.startsWith('--')) {
-    const key = { '--output': 'output', '--georeference': 'georeference', '--crs-override': 'crsOverride', '--dtm': 'dtm' }[arg]
+    const key = {
+      '--output': 'output',
+      '--georeference': 'georeference',
+      '--crs-override': 'crsOverride',
+      '--location': 'location',
+      '--dtm': 'dtm',
+      '--auto-search-radius': 'autoSearchRadius',
+    }[arg]
     if (!key) throw new Error(`unknown option: ${arg}`)
     const value = args[++index]
     if (!value || value.startsWith('--')) throw new Error(`${arg} requires a value`)
-    options[key] = path.resolve(value)
+    options[key] = key === 'autoSearchRadius' ? Number(value) : path.resolve(value)
+    if (key === 'autoSearchRadius' && !Number.isFinite(options[key])) throw new Error(`${arg} must be numeric`)
   } else if (options.input) {
     throw new Error(`unexpected argument: ${arg}`)
   } else {
@@ -78,10 +105,6 @@ function run(label, script, scriptArgs) {
   }
 }
 
-async function readJson(file) {
-  return JSON.parse(await fs.readFile(file, 'utf8'))
-}
-
 async function exists(file) {
   try { await fs.access(file); return true } catch { return false }
 }
@@ -103,17 +126,32 @@ if (await exists(existingInfoPath)) {
 }
 console.log(`Output: ${outputDir}`)
 
-if (options.georeference) {
-  run('Apply verified map anchor', 'tools/phase0/georeference.mjs', [mapDir, options.georeference])
-} else if (options.crsOverride) {
-  run('Apply verified CRS override', 'tools/phase0/apply-crs-override.mjs', [mapDir, options.crsOverride])
-} else {
-  const info = await readJson(path.join(mapDir, 'info.json'))
-  if (!info.georeferencing?.code) {
-    throw new Error(`Pipeline paused after OCAD ingestion: this map has no usable CRS.\nProvide --georeference <config.json> with a verified CRS and anchor, or --crs-override <config.json> if projected coordinates are already present. No coordinates were guessed.\nIngest outputs: ${mapDir}`)
-  }
+const info = await readJson(path.join(mapDir, 'info.json'))
+const location = await resolveMapLocation({
+  root: ROOT,
+  info,
+  slug,
+  explicitGeoreference: options.georeference,
+  explicitCrsOverride: options.crsOverride,
+  explicitLocation: options.location,
+})
+let needsAutoAlign = false
+let autoSearchRadius = options.autoSearchRadius
+
+if (location.type === 'verified') {
+  run('Apply verified map georeferencing', 'tools/phase0/georeference.mjs', [mapDir, location.path])
+} else if (location.type === 'crs-override') {
+  run('Apply verified CRS override', 'tools/phase0/apply-crs-override.mjs', [mapDir, location.path])
+} else if (location.type === 'location') {
+  const provisionalPath = path.join(mapDir, 'location-georeference.json')
+  await fs.writeFile(provisionalPath, `${JSON.stringify(location.config, null, 2)}\n`)
+  run('Apply provisional location hint', 'tools/phase0/georeference.mjs', [mapDir, provisionalPath])
+  needsAutoAlign = true
+  if (autoSearchRadius === null) autoSearchRadius = location.searchRadius
+  console.log(`\n== Provisional location hint ==\n${location.path}\nThe DTM alignment will refine this placement.`)
+} else if (location.type === 'native') {
   const extent = info.extent.projected
-  const georef = {
+  const nativeGeoref = {
     source: path.basename(mapDir),
     crs: info.georeferencing,
     anchor: { x: extent.minX, z: 0, easting: extent.minX, northing: extent.maxY },
@@ -121,42 +159,66 @@ if (options.georeference) {
     outputs: ['objects-georeferenced.geojson'],
   }
   await fs.copyFile(path.join(mapDir, 'objects.geojson'), path.join(mapDir, 'objects-georeferenced.geojson'))
-  await fs.writeFile(path.join(mapDir, 'georeference.json'), `${JSON.stringify(georef, null, 2)}\n`)
+  await fs.writeFile(path.join(mapDir, 'georeference.json'), `${JSON.stringify(nativeGeoref, null, 2)}\n`)
   console.log('\n== Native OCAD georeferencing ==\nUsing the map CRS and projected coordinates recorded in OCAD.')
+} else {
+  throw new Error(`Pipeline paused after OCAD ingestion: ${location.reason}\nMethods, most to least precise:\n${describeMethods()}\nIngest outputs: ${mapDir}`)
 }
 
-const info = await readJson(path.join(mapDir, 'info.json'))
-const georef = await readJson(path.join(mapDir, 'georeference.json'))
-const width = info.extent.metres.width
-const height = info.extent.metres.height
-let west, south, east, north
-if (georef.transform) {
-  // A rotated map is not axis-aligned; take the bounding box of the four corners.
-  const { a, b, c, d, e, f } = georef.transform
-  const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, z]) => [
-    a * x + b * z + c,
-    d * x + e * z + f,
-  ])
-  west = Math.min(...corners.map((point) => point[0]))
-  east = Math.max(...corners.map((point) => point[0]))
-  south = Math.min(...corners.map((point) => point[1]))
-  north = Math.max(...corners.map((point) => point[1]))
-} else {
-  west = georef.anchor.easting - georef.anchor.x
-  north = georef.anchor.northing + georef.anchor.z
-  east = west + width
-  south = north - height
+let georef = await readJson(path.join(mapDir, 'georeference.json'))
+
+// A rough placement is allowed to move by the search radius. Expand the DTM request by
+// that radius so the automatic alignment can find the map without being clipped.
+let extentPadding = 0
+if (needsAutoAlign) extentPadding = location.searchRadius ?? 0
+else if (options.autoAlign) extentPadding = 250
+if (autoSearchRadius !== null) extentPadding = Math.max(extentPadding, autoSearchRadius)
+
+function extentFromGeoreference(georeference) {
+  const width = info.extent.metres.width
+  const height = info.extent.metres.height
+  if (georeference.transform) {
+    // A rotated map is not axis-aligned; take the bounding box of the four corners.
+    const { a, b, c, d, e, f } = georeference.transform
+    const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, z]) => [
+      a * x + b * z + c,
+      d * x + e * z + f,
+    ])
+    return {
+      west: Math.min(...corners.map((point) => point[0])),
+      east: Math.max(...corners.map((point) => point[0])),
+      south: Math.min(...corners.map((point) => point[1])),
+      north: Math.max(...corners.map((point) => point[1])),
+    }
+  }
+  const west = georeference.anchor.easting - georeference.anchor.x
+  const north = georeference.anchor.northing + georeference.anchor.z
+  return { west, east: west + width, south: north - height, north }
 }
-const pipelineInfo = {
-  ...info,
-  georeferencing: georef.crs,
-  extent: {
-    ...info.extent,
-    projected: { minX: west, minY: south, maxX: east, maxY: north },
-  },
+
+function pipelineInfoFor(georeference, padding = 0) {
+  const extent = extentFromGeoreference(georeference)
+  return {
+    ...info,
+    georeferencing: georeference.crs,
+    extent: {
+      ...info.extent,
+      projected: {
+        minX: extent.west - padding,
+        minY: extent.south - padding,
+        maxX: extent.east + padding,
+        maxY: extent.north + padding,
+      },
+    },
+  }
 }
+
 const pipelineInfoPath = path.join(outputDir, 'pipeline-info.json')
+let pipelineInfo = pipelineInfoFor(georef, extentPadding)
 await fs.writeFile(pipelineInfoPath, `${JSON.stringify(pipelineInfo, null, 2)}\n`)
+if (extentPadding > 0) {
+  console.log(`DTM extent padded by ${extentPadding} m so the automatic alignment can search.`)
+}
 
 if (options.dtm) {
   const dtmStat = await fs.stat(options.dtm)
@@ -201,6 +263,23 @@ if (options.dtm) {
   } else {
     throw new Error(`Pipeline paused: ${provider.provider} terrain acquisition requires a manual request.\nDownload the DTM for ${provider.dataset} and rerun with --dtm <GeoTIFF-or-prepared-DTM-directory>. The pipeline will not submit an email or guess a source.`)
   }
+}
+
+if (options.autoAlign || needsAutoAlign) {
+  const autoPath = path.join(mapDir, 'auto-georeference.json')
+  const reportPath = path.join(outputDir, 'alignment-report.md')
+  const overlayPath = path.join(outputDir, 'alignment.png')
+  const alignArgs = [
+    mapDir, dtmDir, path.join(mapDir, 'georeference.json'), autoPath,
+    '--report', reportPath, '--overlay', overlayPath,
+  ]
+  if (autoSearchRadius !== null) alignArgs.push('--search-radius', String(autoSearchRadius))
+  run('Align the map to the DTM', 'tools/phase1/align-to-dtm.mjs', alignArgs)
+  run('Re-apply automatic georeferencing', 'tools/phase0/georeference.mjs', [mapDir, autoPath])
+  georef = await readJson(path.join(mapDir, 'georeference.json'))
+  pipelineInfo = pipelineInfoFor(georef, 0)
+  await fs.writeFile(pipelineInfoPath, `${JSON.stringify(pipelineInfo, null, 2)}\n`)
+  console.log(`\n== Automatic alignment ==\nReport: ${reportPath}\nOverlay: ${overlayPath}`)
 }
 
 run('Rasterise terrain classes', 'tools/phase1/rasterize-classes.mjs', [mapDir, dtmDir, classesDir])

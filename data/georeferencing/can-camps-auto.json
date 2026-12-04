@@ -1,0 +1,94 @@
+{
+  "crs": {
+    "catalog": "EPSG",
+    "code": 25831,
+    "name": "ETRS89 / UTM zone 31N"
+  },
+  "transform": {
+    "a": 0.9987835516775339,
+    "b": 0.0007467159323371803,
+    "c": 420550.2621349109,
+    "d": 0.0007467159323371803,
+    "e": -0.9987835516775339,
+    "f": 4596460.864312814
+  },
+  "method": "automatic contour/stream alignment to the DTM; no manual control points",
+  "autoAlignment": {
+    "initial": {
+      "kind": "transform",
+      "tx": 420547.124,
+      "ty": 4596455.831,
+      "scale": 1.00011365,
+      "rotationDegrees": 0.332151,
+      "anisotropy": 0.006393
+    },
+    "fitted": {
+      "tx": 420550.262,
+      "ty": 4596460.864,
+      "scale": 0.99878383,
+      "rotationDegrees": 0.042836
+    },
+    "metrics": {
+      "initial": {
+        "contourFlatness": 1.713,
+        "contourMedian": 1.298,
+        "contourP90": 2.59,
+        "streamValley": 2.176
+      },
+      "fitted": {
+        "contourFlatness": 1.501,
+        "contourMedian": 1.132,
+        "contourP90": 2.294,
+        "streamValley": 2.841
+      }
+    },
+    "features": {
+      "contourParts": 1437,
+      "contourKilometres": 258.1,
+      "contourSamples": 1437,
+      "streamParts": 59,
+      "streamKilometres": 8.7,
+      "streamSamples": 9550
+    },
+    "search": {
+      "radiusMetres": 100,
+      "scaleRange": 0.02,
+      "rotationRangeDegrees": 2,
+      "starts": 75,
+      "seeds": 6,
+      "evaluations": 1297
+    },
+    "dtm": {
+      "crs": "EPSG:25831",
+      "resolution": 5,
+      "extent": {
+        "west": 420545,
+        "east": 427010,
+        "south": 4593040,
+        "north": 4596485
+      }
+    },
+    "coverage": {
+      "mapFits": true,
+      "corners": [
+        {
+          "easting": 420550.3,
+          "northing": 4596460.9
+        },
+        {
+          "easting": 426983.1,
+          "northing": 4596465.7
+        },
+        {
+          "easting": 420552.8,
+          "northing": 4593058.1
+        },
+        {
+          "easting": 426985.7,
+          "northing": 4593062.9
+        }
+      ]
+    },
+    "warnings": []
+  }
+}
