@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-02** (the bundle is cropped to the map content; the world is no longer the whole sheet)_
+_Last updated: **2026-12-04** (the bundle is cropped to the map content; the world is no longer the whole sheet)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -26,7 +26,9 @@ of every session and updated at the end — see
 - [ ] Investigate the residual misalignment in the Can Camps affine georeferencing: the
   contours fit at a 1.77 m RMS but the Play test still shows a visible offset. Try more
   control points, check the contour elevation labels and the ICGC tile alignment.
-- [ ] Decide the final elevation scale and player speed: the importer uses real-world heights (`BundleImporter.ElevationScale` = 1.0) and the player speed is still x2; the map is now the content (2,660 × 3,200 m for Can Camps), so tune both after a Play test.
+- [ ] Decide the final elevation scale and player speed: the importer uses real-world heights
+  (`BundleImporter.ElevationScale` = 1.0) and the player speed is still x2; the map is now
+  the content (2,660 × 3,200 m for Can Camps), so tune both after a Play test.
 - [ ] Decide whether the world edge needs a margin or an invisible barrier: the terrain now
   ends at the map boundary, so the player can walk off it.
 - [ ] Crop the DTM acquisition and the drape to the map content: the DTM is still downloaded
