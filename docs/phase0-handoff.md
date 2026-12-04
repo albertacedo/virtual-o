@@ -384,15 +384,27 @@ scanline even-odd fill and the white-forest closing uses a separable sliding-win
 morphology, so the 1 m sheet still rasterises in a few seconds. On Can Camps the footpath
 centreline drops from 397 "lost in terrain" gaps at 5 m to 2 at 1 m.
 
+Adjacent area symbols do not share an exact edge: OCAD leaves a sub-metre gap between two
+neighbouring polygons, which the 5 m grid used to swallow but the 1 m grid turns into a line
+of unclassified cells. The white-forest fallback then painted it near-white, so two forests
+that meet looked speckled. The rasteriser now fills **thin unclassified slivers** with the
+majority neighbouring class before the fallback: a cell is a sliver when a 3 × 3 opening of
+the unclassified mask drops it (any gap up to two cells wide), and a small enclosed blob of
+at most 24 cells that touches at least two different classes is filled too. A blob inside a
+single class is left alone because it is a real small clearing. On Can Camps this moved
+34,609 sliver cells and 2,995 speck cells to their neighbours and removed every runnable
+forest patch smaller than five cells; `metadata.json` records the counts under `sliverFill`.
+
 The Can Camps legend resolves the white-area question: its `Bosc` entry is a white swatch,
 so blank cells inside the mapped area mean runnable forest, not unknown terrain. The
 rasteriser therefore adds `forest_runnable` (class ID 29, priority 5) as a fallback. It
 rasterises every non-text, non-excluded object into a coverage mask, closes gaps up to 30 m
 (30 cells at 1 m), keeps the enclosed holes as the map footprint, and fills only
-unclassified cells inside it. The paper margin and the detached legend connect to the
-raster border and stay unclassified. `metadata.json` records the filled and footprint cell
-counts, `map-area.bin` stores the mask, and `--no-white-forest` disables the fill. The
-latest full-sheet pass filled 880,447 white-forest cells inside a 6,502,915-cell footprint.
+unclassified cells inside it that the sliver fill left alone. The paper margin and the
+detached legend connect to the raster border and stay unclassified. `metadata.json` records
+the filled and footprint cell counts, `map-area.bin` stores the mask, and
+`--no-white-forest` disables the fill. The latest full-sheet pass filled 842,843
+white-forest cells inside a 6,502,915-cell footprint.
 
 Before burning line features, the rasteriser also checks for map meridians: long, nearly
 perfectly straight north/south lines that form a repeated, regularly spaced grid in projected

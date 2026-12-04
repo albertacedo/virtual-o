@@ -91,7 +91,10 @@ line steps diagonally from cell to cell and a walker drops out of it at every be
 grids share the same extent and origin, and the class cell size must divide the DTM cell
 size, so the crop is exact in both. Lines are burnt with their ISOM stroke width (3 m
 footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall) and diagonal steps are bridged so
-a line is 4-connected. See
+a line is 4-connected. Adjacent area symbols do not share an exact edge — OCAD leaves a
+sub-metre gap — so the rasteriser fills thin unclassified slivers with the neighbouring
+class before the white-forest fallback: at 1 m that gap would otherwise become a white line
+or speck between two forests. See
 [ADR 0007](decisions/0007-class-raster-finer-than-the-heightmap.md). The drape is the
 exception: it still covers the whole OCAD sheet because it is a rendering of the sheet, and
 the importer does not use it. The vectors keep projected metres. The Unity importer now

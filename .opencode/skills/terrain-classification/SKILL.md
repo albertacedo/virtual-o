@@ -19,6 +19,13 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
   one cell wide and a walker loses it.
 - **Diagonal steps are bridged** with the two orthogonal cells in `drawLine`, so a line is
   4-connected even at one cell wide. Check with a diagonal-only cell count, not by eye.
+- **Adjacent area symbols do not share an exact edge.** OCAD leaves a sub-metre gap, which
+  the 5 m grid swallowed but the 1 m grid turns into unclassified cells that the
+  white-forest fallback paints near-white: two forests that meet look speckled. `fillSlivers`
+  (3 × 3 opening of the unclassified mask, then a majority vote in a 5 × 5 window) and
+  `fillSmallComponents` (blobs ≤ 24 cells that touch ≥ 2 classes) run **before** the fallback.
+  Do not skip them or raise `sliverMaxCells` without looking at a 4× zoom: a blob inside a
+  single class is a real clearing and must survive.
 - Polygons use a **scanline even-odd fill** and the white-forest closing a **separable
   sliding-window morphology**; both are O(cells), which is what keeps the 1 m sheet at a few
   seconds. Do not go back to point-in-polygon-per-cell or radius loops.
@@ -47,8 +54,9 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
   is fooled, the crop is wrong too: check `manifest.mapContent` and the class preview.
 - **Verification that matters:** sample each footpath polyline every 0.5 m and count runs
   where the class underfoot is terrain. Can Camps went from 397 gaps (5 m) to 2 (1 m, both
-  ~46 m). Also count diagonal-only footpath cells: 0.64 % → 0.03 %. A visual preview at
-  4× zoom on a bend is the second check.
+  ~46 m). Count diagonal-only footpath cells: 0.64 % → 0.03 %. Count connected components of
+  `forest_runnable`: after the sliver fill no component is smaller than five cells at a
+  junction. A visual preview at 4× zoom on a bend and on a forest junction is the last check.
 - Rebuild recipe: `npm.cmd run build-map -- "data/input/<map>.ocd" --georeference <json>
   --dtm <prepared-dtm>` (or run `rasterize-classes.mjs` + `build-bundle.mjs` by hand) and
   replace `classes/` and `map.bundle/` under `data/out/<map>-affine`.

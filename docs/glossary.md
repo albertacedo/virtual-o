@@ -27,6 +27,7 @@ the domain and the docs, it belongs here. Do not explain a term twice: link to t
 | **Class raster** | One unsigned byte per class cell in `terrain/classes.bin`, on the class grid, not on the heightmap grid. | `rasterize-classes.mjs` |
 | **Class grid** | The grid the class raster lives on: its own cell size (`--cell-size`, default 1 m), an integer division of the DTM cell, sharing the map extent and origin with the heightmap. | `terrain/metadata.json` |
 | **Stroke width** | The metres a line symbol is burnt into the class raster with — 3 m footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall — taken from ISOM at 1:10,000 because OCAD reports `lineWidth` 0. | `rasterize-classes.mjs` |
+| **Sliver fill** | The step that gives thin unclassified gaps between adjacent area symbols to the neighbouring class, before the white-forest fallback turns them into white specks. It removes slivers up to two cells wide and small enclosed blobs that touch at least two classes. | `rasterize-classes.mjs` |
 | **Symbol mapping** | The table that turns OCAD symbol codes into terrain classes, with a priority for overlaps. | `rasterize-classes.mjs` |
 | **forest_runnable** | Class 29: white map areas inside the map footprint, which the Can Camps legend identifies as `Bosc` (runnable forest). | `terrain/legend.json` |
 | **Map footprint** | The closed coverage of non-text map objects with a 30 m closing radius. It bounds where the white-forest fill is allowed. | `map-area.bin` |

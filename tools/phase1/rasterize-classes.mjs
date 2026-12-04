@@ -58,6 +58,7 @@ const classes = [
   { id: 29, name: 'forest_runnable', priority: 5, color: '#f2f8ec' },
 ]
 const byName = new Map(classes.map((item) => [item.name, item]))
+const byId = new Map(classes.map((item) => [item.id, item]))
 const symbolClasses = new Map()
 const symbolSubclasses = new Map()
 // OCAD reports lineWidth 0 for every feature, so the rasteriser carries the ISOM stroke
@@ -582,6 +583,126 @@ function erode(mask, w, h, radius) {
   return morph(mask, w, h, radius, 'erode')
 }
 
+// Adjacent area symbols do not share an exact edge: OCAD leaves a sub-metre gap between
+// two neighbouring polygons, which the 1 m grid turns into a line of unclassified cells.
+// The white-forest fallback then paints it near-white, so two forests that meet look
+// speckled. Fill the thin unclassified slivers inside the map area with the surrounding
+// class (majority vote in a small window) before the fallback runs, so the fallback only
+// paints real white areas. A cell survives the opening only when its whole window is
+// unclassified, so slivers up to 2 x radius cells wide disappear.
+function fillSlivers(pixels, priorities, area, w, h, radius, voteRadius, byId) {
+  const unclassified = new Uint8Array(w * h)
+  for (let i = 0; i < unclassified.length; i += 1) {
+    if (pixels[i] === 0 && area[i]) unclassified[i] = 1
+  }
+  const opened = dilate(erode(unclassified, w, h, radius), w, h, radius)
+  const counts = new Uint32Array(256)
+  const nearest = new Float32Array(256)
+  const touched = []
+  let filled = 0
+  for (let row = 0; row < h; row += 1) {
+    for (let col = 0; col < w; col += 1) {
+      const index = row * w + col
+      if (!unclassified[index] || opened[index]) continue
+      for (let dr = -voteRadius; dr <= voteRadius; dr += 1) {
+        const r = row + dr
+        if (r < 0 || r >= h) continue
+        for (let dc = -voteRadius; dc <= voteRadius; dc += 1) {
+          const c = col + dc
+          if (c < 0 || c >= w) continue
+          const id = pixels[r * w + c]
+          if (id === 0) continue
+          if (counts[id] === 0) {
+            touched.push(id)
+            nearest[id] = Infinity
+          }
+          counts[id] += 1
+          const distance = dc * dc + dr * dr
+          if (distance < nearest[id]) nearest[id] = distance
+        }
+      }
+      let best = 0
+      let bestCount = 0
+      let bestDistance = Infinity
+      for (const id of touched) {
+        if (counts[id] > bestCount || (counts[id] === bestCount && nearest[id] < bestDistance)) {
+          best = id
+          bestCount = counts[id]
+          bestDistance = nearest[id]
+        }
+      }
+      for (const id of touched) counts[id] = 0
+      touched.length = 0
+      if (!best) continue
+      pixels[index] = best
+      priorities[index] = byId.get(best).priority
+      filled += 1
+    }
+  }
+  return filled
+}
+
+// A junction of three or more polygons can leave a blob a few cells across: too wide for
+// the opening to remove, and too visible to keep. Fill small unclassified blobs that touch
+// at least two different classes (a junction, not a clearing inside one class) with their
+// dominant neighbouring class.
+function fillSmallComponents(pixels, priorities, area, w, h, maxCells, byId) {
+  const seen = new Uint8Array(w * h)
+  const stack = new Uint32Array(w * h)
+  const counts = new Uint32Array(256)
+  const touched = []
+  let filled = 0
+  for (let start = 0; start < pixels.length; start += 1) {
+    if (seen[start] || pixels[start] !== 0 || !area[start]) continue
+    let top = 0
+    stack[top++] = start
+    seen[start] = 1
+    const cells = []
+    while (top > 0) {
+      const index = stack[--top]
+      if (cells.length <= maxCells) cells.push(index)
+      const x = index % w
+      const y = (index / w) | 0
+      if (x > 0 && !seen[index - 1] && pixels[index - 1] === 0 && area[index - 1]) { seen[index - 1] = 1; stack[top++] = index - 1 }
+      if (x < w - 1 && !seen[index + 1] && pixels[index + 1] === 0 && area[index + 1]) { seen[index + 1] = 1; stack[top++] = index + 1 }
+      if (y > 0 && !seen[index - w] && pixels[index - w] === 0 && area[index - w]) { seen[index - w] = 1; stack[top++] = index - w }
+      if (y < h - 1 && !seen[index + w] && pixels[index + w] === 0 && area[index + w]) { seen[index + w] = 1; stack[top++] = index + w }
+    }
+    if (cells.length > maxCells) continue
+    for (const index of cells) {
+      const x = index % w
+      const y = (index / w) | 0
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const row = y + dy
+        if (row < 0 || row >= h) continue
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const column = x + dx
+          if (column < 0 || column >= w || (dx === 0 && dy === 0)) continue
+          const id = pixels[row * w + column]
+          if (id === 0) continue
+          if (counts[id] === 0) touched.push(id)
+          counts[id] += 1
+        }
+      }
+    }
+    if (touched.length >= 2) {
+      let best = 0
+      let bestCount = 0
+      for (const id of touched) {
+        if (counts[id] > bestCount) { best = id; bestCount = counts[id] }
+      }
+      for (const index of cells) {
+        pixels[index] = best
+        priorities[index] = byId.get(best).priority
+      }
+      filled += cells.length
+    }
+    for (const id of touched) counts[id] = 0
+    touched.length = 0
+  }
+  return filled
+}
+
 function buildMapArea(mask, w, h, cellSize) {
   const radius = Math.max(2, Math.round(30 / cellSize))
   const closed = erode(dilate(mask, w, h, radius), w, h, radius)
@@ -635,10 +756,17 @@ for (let featureIndex = 0; featureIndex < collection.features.length; featureInd
 }
 
 const whiteForest = byName.get('forest_runnable')
+const sliverRadius = 1
+const sliverVoteRadius = 2
+const sliverMaxCells = 24
 let boundary = null
 let whiteForestCells = 0
+let sliverCells = 0
+let speckCells = 0
 if (fillWhiteForest) {
   boundary = buildMapArea(coverage, width, height, resolution)
+  sliverCells = fillSlivers(pixels, priorities, boundary.area, width, height, sliverRadius, sliverVoteRadius, byId)
+  speckCells = fillSmallComponents(pixels, priorities, boundary.area, width, height, sliverMaxCells, byId)
   for (let index = 0; index < pixels.length; index += 1) {
     if (pixels[index] === 0 && boundary.area[index]) {
       pixels[index] = whiteForest.id
@@ -656,7 +784,7 @@ if (boundary) await fs.writeFile(path.join(outputDir, 'map-area.bin'), boundary.
 const legend = {
   formatVersion: 1,
   encoding: 'unsigned 8-bit class ID; row-major; rows north to south',
-  rasterization: 'polygon scanline fill; lines sampled at less than half-cell intervals and bridged at diagonal steps so they stay 4-connected; points assigned to containing cell; repeated map meridians excluded; white map areas inside the estimated map footprint filled as forest_runnable',
+  rasterization: 'polygon scanline fill; lines sampled at less than half-cell intervals, burnt with their stroke width and bridged at diagonal steps so they stay 4-connected; points assigned to containing cell; repeated map meridians excluded; thin unclassified slivers inside the map footprint filled with the neighbouring class; remaining white map areas filled as forest_runnable',
   defaultClass: 0,
   overlapRule: 'higher class priority wins; equal priority uses the later OCAD feature',
   excludedMapGridLines: meridianDetection.method,
@@ -704,9 +832,17 @@ const metadata = {
     method: 'dilate and erode every non-text map object, then keep enclosed holes as map area; fill unclassified cells inside it',
     file: 'map-area.bin',
   } : null,
+  sliverFill: boundary ? {
+    radiusCells: sliverRadius,
+    voteRadiusCells: sliverVoteRadius,
+    filledCells: sliverCells,
+    smallComponentMaxCells: sliverMaxCells,
+    smallComponentCells: speckCells,
+    method: 'fill unclassified slivers inside the map area with the majority neighbouring class before the white-forest fallback, so the sub-metre gaps OCAD leaves between adjacent area symbols do not become white specks; also fill small enclosed blobs that touch at least two classes',
+  } : null,
 }
 await fs.writeFile(path.join(outputDir, 'legend.json'), `${JSON.stringify(legend, null, 2)}\n`)
 await fs.writeFile(path.join(outputDir, 'metadata.json'), `${JSON.stringify(metadata, null, 2)}\n`)
 console.log(`  rasterised ${mappedFeatures} mapped features; ${metadata.classifiedCells}/${metadata.totalCells} cells classified`)
-if (boundary) console.log(`  white forest: ${whiteForestCells} cells filled inside a ${boundary.cells}-cell map area`)
+if (boundary) console.log(`  white forest: ${whiteForestCells} cells filled inside a ${boundary.cells}-cell map area (${sliverCells} sliver cells and ${speckCells} speck cells taken by neighbours first)`)
 console.log(`  wrote ${path.join(outputDir, 'classes.bin')}`)
