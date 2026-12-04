@@ -21,7 +21,7 @@ namespace VirtualO
         public float startYaw = 180f;
 
         [Tooltip("Temporary multiplier for play-testing; set to 1 for final speeds.")]
-        public float speedMultiplier = 2f;
+        public float speedMultiplier = 5f;
 
         CharacterController controller;
         float yaw;
