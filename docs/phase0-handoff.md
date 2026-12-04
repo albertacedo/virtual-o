@@ -258,7 +258,7 @@ The bundle itself is cropped to the **map content**: `rasterize-classes.mjs` rec
 bounding box of every non-text object left after the meridian grid, the detached legend and
 the captions are removed, and `build-bundle.mjs` crops the heightmap, the class raster and
 the vectors to it. For Can Camps the OCAD sheet is 6,440.7 × 3,406.9 m but the bundle is
-2,660 × 3,200 m (532 × 640 cells at 5 m); the legend and the empty gap east of the map are
+2,640 × 3,190 m (528 × 638 cells at 5 m); the legend and the empty gap east of the map are
 not part of the world. The class raster and the heightmap share the cropped grid, and the
 importer does not use the drape.
 

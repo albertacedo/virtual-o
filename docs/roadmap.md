@@ -13,9 +13,13 @@
    converted by hand with OpenOrienteering Mapper.
 5. **Only terrain is 3D** — roads, walls, buildings, cliffs and trees are still raster
    classes or painted lines; no geometry is generated for them.
-6. **No elevation model without georeferencing** — a map with no CRS, or a fictional map,
-   cannot download a DTM. The pipeline stops unless a manual terrain source is supplied; a
-   contour-based reconstruction from the map's own contour lines is not implemented yet.
+6. **No elevation model without a DTM provider** — a map with no CRS, or a fictional map,
+   cannot download a DTM; the pipeline stops unless a manual terrain source is supplied.
+   Automatic alignment now places a georeferenced map from its own contours and streams, but
+   reconstructing elevation from those contours without any DTM is milestone **M4**.
+7. **Map-name geocoding is not implemented** — the location-method order documents it as the
+   least reliable last resort; a map with no internal CRS, no verified config and no location
+   hint still stops.
 
 ## Priorities
 
@@ -28,6 +32,8 @@ Ordered by value / effort ratio:
 | 3 | Turn terrain classes into movement rules | The classes exist but no gameplay consumes them; the rules belong in versioned data, not code. | Mid |
 | 4 | OCAD 10+ reader coverage and a documented OCAD 9 conversion path | Legacy maps are common and today the pipeline refuses them. | Mid |
 | 5 | Generate 3D features (roads, walls, buildings, trees) from vectors and LiDAR | Visual fidelity and gameplay obstacles; depends on the importer. | High |
+| 6 | Contour-derived elevation for maps without a DTM provider | Fictional and non-georeferenced maps are unplayable; the map already encodes elevation in its contours. | High |
+| 7 | Map-name geocoding as the last-resort location method | Maps with no internal CRS or hint need a starting point; the method is documented but not implemented. | Low |
 
 ## Open decisions
 
@@ -36,6 +42,10 @@ taken. The ones still open live here:
 
 - **Unity version and project location** — **resolved**: Unity 6.3 (6000.3.26f1) at the
   repository root with URP 17.3.0 (ADR 0003).
+- **Automatic alignment and location order** — **resolved**: a similarity transform fitted
+  to contour flatness and stream valley, tried after OCAD native georeferencing, a verified
+  config and a rough location hint; map-name geocoding is the last resort and is not
+  implemented (ADR 0006).
 - **Terrain representation** — Unity Terrain versus a custom mesh with chunks and LOD;
   decides the grid, the materials and how classes are sampled.
 - **AGPL `ocad2geojson`** — keep it as a separate local tool, write an own reader, or ask
@@ -56,8 +66,11 @@ To answer with the product in hand:
 - Should a map without any CRS be playable after a manual alignment, or rejected?
 - Is one global 5 m grid enough, or do sprint maps need a finer class raster?
 - Does the drape stay the visual ground, or do classes drive 3D materials instead?
-- How should elevation be generated for fictional or non-georeferenced maps: from the
-  map's own contour lines, from a user-supplied DTM, or as a flat terrain with the drape?
+- **Milestone M4:** how should contour-derived elevation assign contour levels when the map
+  has no elevation labels — from topology and the uphill direction, from spot heights, or
+  from a user-provided reference point? The Can Camps legend only gives the 5 m interval.
+- How far can a location hint be before the automatic bootstrap stops being reliable? 1 km
+  is verified on Can Camps; a wider search needs a wider DTM and may land in a local minimum.
 - Now that the bundle is cropped to the map content, should the world edge have a margin,
   an invisible barrier, or nothing at all?
 
@@ -68,3 +81,4 @@ To answer with the product in hand:
 | M1 | A playable Unity terrain built from the Can Camps `map.bundle`: you can walk the map | Not scheduled |
 | M2 | One command on a fresh clone builds the Can Camps bundle and opens it in Unity | Not scheduled |
 | M3 | A map from a new country builds end to end through a new provider adapter | Not scheduled |
+| M4 | A map with no DTM provider gets a relative heightmap from its own 5 m contours, and a Unity terrain is playable | Not scheduled |

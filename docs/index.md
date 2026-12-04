@@ -8,17 +8,20 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
 
 !!! info "Status"
     Working as of **2026-12-04**: a resumable command builds terrain bundles from supported
-    OCAD maps (including rotated maps via an affine georeferencing transform), cropped to the
-    map content so the legend and the empty paper margin are not part of the world, and the
-    Unity 6.3/URP importer turns the Can Camps bundle into a playable terrain with
-    terrain-driven movement. Everything else is tracked in [Status](status.md).
+    OCAD maps, places them automatically by fitting their contours and streams to the DTM,
+    crops the result to the map content so the legend and the empty paper margin are not part
+    of the world, and the Unity 6.3/URP importer turns the Can Camps bundle into a playable
+    terrain with terrain-driven movement. Everything else is tracked in
+    [Status](status.md).
 
 ## What it does
 
 1. Ingests an OCAD 10/12/2018 map and reports its format, georeferencing, extent and symbols,
    with vectors, an SVG rendering and a drape PNG.
-2. Georeferences the map with a verified anchor, an affine transform or a CRS override, then selects the terrain
-   provider from the CRS (ICGC, IGN or Kartverket) and downloads the DTM for the extent.
+2. Places the map with the most precise available method — OCAD internal georeferencing, a
+   verified anchor/affine transform, or a rough location hint — then refines the placement by
+   fitting the map's own contours and streams to the DTM. It selects the terrain provider from
+   the CRS (ICGC, IGN or Kartverket) and downloads the DTM for the extent.
 3. Prepares a Float32 heightmap, rasterises the map symbols into one terrain class per cell,
    and filters meridian lines, detached legends and the white forest around them.
 4. Builds a validated `map.bundle` with a manifest, heightmap, vectors, drape, class raster
@@ -42,6 +45,7 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
 | I want to… | Go to |
 |---|---|
 | Know what is pending right now | [Status](status.md) |
+| Understand how a map is placed and aligned | [Georeferencing](georeferencing.md) |
 | Understand how it fits together | [Architecture](architecture.md) |
 | Learn the domain vocabulary | [Glossary](glossary.md) |
 | Know where it is going | [Roadmap](roadmap.md) |
@@ -55,7 +59,7 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
 
 | Area | Status |
 |---|---|
-| Core | ✅ Resumable OCAD-to-bundle pipeline with terrain classes, white-forest mask, aligned drape and a bundle cropped to the map content |
+| Core | ✅ Resumable OCAD-to-bundle pipeline with automatic contour/stream alignment, terrain classes, white-forest mask, aligned drape and a bundle cropped to the map content |
 | Tests | ✅ Project checks pass |
 | Documentation | ✅ Current: architecture, glossary, roadmap and session notes have no placeholders |
 | Unity | ✅ Unity 6.3 (6000.3.26f1) + URP 17.3.0 importer; Can Camps terrain verified numerically, visual walk-through pending |

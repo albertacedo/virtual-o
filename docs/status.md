@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-04** (the bundle is cropped to the map content; the world is no longer the whole sheet)_
+_Last updated: **2026-12-04** (the Can Camps placement is automatic; the bundle is cropped to the map content)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -10,6 +10,7 @@ of every session and updated at the end — see
 
 ### Next up
 
+- [ ] Validate the automatic contour/stream alignment on a second map (Llinars or Bugeat) and record the metrics; Can Camps is the only map tested end to end so far.
 - [ ] Extend DTM acquisition to additional countries and terrain-data providers beyond Catalonia and France.
 - [ ] Generalise terrain-data selection so the map CRS/location selects the appropriate country provider instead of assuming ICGC/Catalonia.
 
@@ -19,24 +20,28 @@ of every session and updated at the end — see
 
 ### Later
 
-- [ ] Visual verification of the cropped Can Camps world: import
-  `data/out/can-camps-affine/map.bundle` and press Play; confirm the river sits in the
-  valley, the contours match the relief and the map boundary is reachable without falling
-  off.
-- [ ] Investigate the residual misalignment in the Can Camps affine georeferencing: the
-  contours fit at a 1.77 m RMS but the Play test still shows a visible offset. Try more
-  control points, check the contour elevation labels and the ICGC tile alignment.
+- [ ] Visual verification of the cropped Can Camps world: re-import the rebuilt
+  `data/out/can-camps-affine/map.bundle` (automatic similarity transform) and press Play;
+  confirm the river sits in the valley, the contours match the relief and the map boundary is
+  reachable without falling off.
+- [ ] If the Play test still shows a visible offset with the automatic transform, inspect the
+  ICGC tile alignment and the contour/stream filters before changing the method; the
+  automatic fit is a game placement, not a survey.
 - [ ] Decide the final elevation scale and player speed: the importer uses real-world heights
   (`BundleImporter.ElevationScale` = 1.0) and the player speed is still x2; the map is now
-  the content (2,660 × 3,200 m for Can Camps), so tune both after a Play test.
+  the content (2,640 × 3,190 m for Can Camps), so tune both after a Play test.
 - [ ] Decide whether the world edge needs a margin or an invisible barrier: the terrain now
   ends at the map boundary, so the player can walk off it.
 - [ ] Crop the DTM acquisition and the drape to the map content: the DTM is still downloaded
   for the whole OCAD sheet and `drape/map.png` still covers it, even though the bundle is
   cropped. See [ADR 0005](decisions/0005-crop-the-bundle-to-the-map-content.md).
-- [ ] Design an elevation path for fictional or non-georeferenced maps: reconstruct the
-  heightmap from the map's own contour lines (contour interpolation) when no DTM is
-  available, so invented maps can be played. See the roadmap open question.
+- [ ] **Milestone M4 — contour-derived elevation without a DTM provider:** reconstruct a
+  relative heightmap from the map's own contour lines (the Can Camps legend says a 5 m
+  interval), assign levels from topology and any elevation labels, interpolate, and build a
+  playable terrain for fictional or non-georeferenced maps. It does not replace the DTM when
+  one exists. See [Roadmap](roadmap.md).
+- [ ] Implement map-name geocoding as the documented last-resort location method (method 4);
+  it is not implemented and the pipeline stops instead of guessing.
 - [ ] Decide between Unity Terrain and a custom mesh with chunks and LOD for the final game terrain (ADR).
 - [ ] Move the provisional terrain-class movement rules (`TerrainClassRules`) into versioned bundle data.
 
@@ -46,6 +51,7 @@ of every session and updated at the end — see
 
 ## Done
 
+- [x] Replaced the manual Can Camps control-point transform with an automatic similarity fitted to the map's own contours and streams: contour flatness 1.713 -> 1.501 m and stream valley 2.176 -> 2.841 m, with no manual point checking. Added `align-to-dtm.mjs`, the documented location-method resolver `map-location.mjs`, and `--auto-align`/`--location` in `build-map.mjs`; validated a 500 m and a 1 km location hint, rebuilt the bundle, saved the comparison image at `docs/assets/screenshots/2026-12-04-can-camps-auto-alignment.png`, and recorded [ADR 0006](decisions/0006-automatic-alignment-to-the-dtm.md). Visual verification of the rebuilt bundle is still pending.
 - [x] Integrated the Phase 0 OCAD pipeline and sample outputs into the Virtual-O repository; verified with `npm.cmd install` and `npm.cmd run phase0`.
 - [x] Removed the npm audit vulnerabilities without breaking Phase 0; verified with `npm.cmd ci`, `npm.cmd run phase0` and `npm.cmd audit`.
 - [x] Linked the Llinars sprint map provisionally to EPSG:25831 using the municipal football pitch as an anchor.

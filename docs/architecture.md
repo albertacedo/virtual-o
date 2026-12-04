@@ -12,11 +12,14 @@ run can be repeated.
 ```text
 build-map.mjs
   ├─ phase 0 · inspect.mjs             .ocd → report, symbols, vectors, drape
+  ├─ phase 1 · map-location.mjs        OCAD native / verified config / location hint
   ├─ phase 0 · georeference.mjs        local metres → a projected CRS (anchor or affine transform)
   ├─ phase 0 · apply-crs-override.mjs  preserved coordinates + verified CRS only
   ├─ phase 1 · resolve-terrain-source  CRS → provider and dataset
   ├─ phase 1 · download-*-dtm          provider → GeoTIFF or ArcGrid for the extent
   ├─ phase 1 · prepare-dtm             raster → Float32 heightmap + metadata
+  ├─ phase 1 · align-to-dtm            contours + streams → refined similarity transform
+  ├─ phase 0 · georeference.mjs        re-apply the refined transform
   ├─ phase 1 · rasterize-classes       vectors on the DTM grid → one class ID per cell
   └─ phase 1 · build-bundle            validate CRS, grid and coverage, crop to the map
                                        content → map.bundle
@@ -32,23 +35,25 @@ documented in [Phase 0 handoff](phase0-handoff.md).
 | File | Responsibility |
 |---|---|
 | `tools/phase0/inspect.mjs` | Reads OCAD with `ocad2geojson` and writes `info.json`, `report.md`, `symbols.json`, `symbols.csv`, `objects.geojson`, `objects-local.geojson`, `map.svg` and `map.png`. Crops the drape to the object bounds. |
-| `tools/phase0/georeference.mjs` | Applies a verified anchor — a point known in local metres and in projected metres — or a least-squares affine transform that also captures rotation and scale; writes `objects-georeferenced.geojson` plus `georeference.json`. |
+| `tools/phase0/georeference.mjs` | Applies a verified anchor — a point known in local metres and in projected metres — a least-squares affine transform that also captures rotation and scale, or the automatic similarity written by `align-to-dtm.mjs`; writes `objects-georeferenced.geojson` plus `georeference.json`. |
 | `tools/phase0/apply-crs-override.mjs` | Records a verified CRS for a map whose projected coordinates are preserved but whose OCAD CRS catalog and code are empty. |
+| `tools/phase1/map-location.mjs` | Resolves the placement method in a documented order: OCAD native georeferencing, a verified config, an approximate location hint, then map-name geocoding (not implemented). |
 | `tools/phase1/resolve-terrain-source.mjs` | Maps a CRS to a provider (`EPSG:25831 → ICGC`, `EPSG:27572 → IGN`, `EPSG:32632 → Kartverket`) and writes `terrain-source.json`. Refuses an unknown CRS instead of guessing. |
 | `tools/phase1/download-icgc-dtm.mjs` | Requests the ICGC WCS ArcGrid for the map extent, snapped outward to the ICGC 5 m grid. |
 | `tools/phase1/download-ign-dtm.mjs` | Requests the IGN Géoplateforme GeoTIFF for the map extent. |
 | `tools/phase1/download-kartverket-dtm.mjs` | Requests one 1 km Kartverket WCS tile. |
 | `tools/phase1/prepare-dtm.mjs` | Parses tiled LZW and uncompressed strip GeoTIFF, and ArcGrid, into `heightmap.bin`, `heightmap.pgm` and `metadata.json`. |
+| `tools/phase1/align-to-dtm.mjs` | Fits a similarity transform (translation, uniform scale, rotation) by minimising the DTM elevation spread along contours and maximising the stream bank depth; writes a georeferencing config, a Markdown report and an optional comparison PNG. |
 | `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table and the geometric filters (meridian grid, detached legend, white-forest footprint); writes `classes.bin`, `legend.json`, `metadata.json` and `map-area.bin`. |
 | `tools/phase1/build-bundle.mjs` | Validates CRS compatibility, class-grid alignment and DTM coverage, crops the heightmap, class raster and vectors to the map content recorded by the rasteriser, then assembles `map.bundle` and its `manifest.json`. |
-| `tools/phase1/build-map.mjs` | Orchestrates the stages, enforces the resume and reuse rules, and stops with an explanation when human input is missing. |
+| `tools/phase1/build-map.mjs` | Orchestrates the stages, resolves the placement method, runs the automatic alignment when requested or when a location hint is used, enforces the resume and reuse rules, and stops with an explanation when human input is missing. |
 
 ## Data
 
 | Path | In Git? | Contents |
 |---|---|---|
 | `data/input/` | yes | Source `.ocd` maps. |
-| `data/georeferencing/` | yes | Verified anchors, affine transforms and CRS overrides, one JSON file per map. |
+| `data/georeferencing/` | yes | Verified anchors, affine transforms, automatic similarity transforms, location hints and CRS overrides, one or two JSON files per map. |
 | `data/out/` | **no** | Ingest output, DTM sources, prepared heightmaps, class rasters, previews and `map.bundle` directories. Generated, backed up separately. |
 | `Backups/` | **no** | `scripts/backup.ps1` copies, with a manifest. See [Backup](backup.md). |
 | `tools/mapper/` | **no** | Local OpenOrienteering Mapper bundle used to convert OCAD 9 and older. See [Moving to another machine](handover.md). |
@@ -87,14 +92,26 @@ their float precision. The bundle still records the projected extent; only the U
 applies the offset. `BundleImporter.ElevationScale` (1.0, real-world) is applied in the
 same step; exaggeration is pending play-testing.
 
-Georeferencing can be a pure anchor translation or an affine transform. The affine form is
-needed when the OCAD map is rotated relative to the projected CRS: the four control points
-of Can Camps give a least-squares fit with a ~0.45° rotation and a ~1.0 scale, and the
-residuals are 2–4 m. The map is then rotated inside a north-up extent. `build-map.mjs` and
-`build-bundle.mjs` take the bounding box of the four transformed corners, so the DTM is
-downloaded for the whole rotated map and the Unity terrain spans that bounding box. The
-vectors and the class raster stay in projected metres, which is what keeps the contours on
-the DTM. See [ADR 0004](decisions/0004-affine-georeferencing-for-rotated-maps.md).
+Georeferencing can be a pure anchor translation, an affine transform, or an automatic
+similarity. The affine form is needed when the OCAD map is rotated relative to the projected
+CRS: the four control points of Can Camps give a least-squares fit with a ~0.45° rotation
+and a ~1.0 scale, and the residuals are 2–4 m. The map is then rotated inside a north-up
+extent. `build-map.mjs` and `build-bundle.mjs` take the bounding box of the four transformed
+corners, so the DTM is downloaded for the whole rotated map and the Unity terrain spans that
+bounding box. The vectors and the class raster stay in projected metres, which is what keeps
+the contours on the DTM. See
+[ADR 0004](decisions/0004-affine-georeferencing-for-rotated-maps.md).
+
+The automatic path uses the map's own elevation-bearing geometry instead of control points.
+`align-to-dtm.mjs` fits a similarity (translation, uniform scale, rotation) by minimising the
+DTM elevation spread along every contour line and maximising the depth of every real stream
+below its banks. `build-map.mjs` runs it after the DTM is prepared and re-applies the result
+as a normal georeferencing transform. The starting placement comes from the method order in
+`map-location.mjs`: OCAD internal georeferencing, a verified config, an approximate location
+hint, and map-name geocoding (not implemented). Can Camps improved from 1.713 m to 1.501 m
+contour flatness and from 2.176 m to 2.841 m stream valley without any manual point
+checking. See [Georeferencing](georeferencing.md) and
+[ADR 0006](decisions/0006-automatic-alignment-to-the-dtm.md).
 
 ## Unity integration (implemented)
 
@@ -105,8 +122,8 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
 
 1. `manifest.json` is read first; an unknown `bundleVersion` or an unsupported grid aborts
    the import before any asset is created.
-2. The terrain is built on the **map extent** (2660 × 3200 m for Can Camps: the map content,
-   532 × 640 cells at 5 m, inside the rotated north-up extent), with
+2. The terrain is built on the **map extent** (2640 × 3190 m for Can Camps: the map content,
+   528 × 638 cells at 5 m, inside the rotated north-up extent), with
    heights resampled from the DTM grid, which may extend beyond the map. Unity
    grows a terrain from its transform towards +X and +Z and numbers its heightmap rows from
    the southern edge, so the transform sits on the south-west corner,
@@ -119,7 +136,7 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    turns into a mirror. The terrain geometry uses a 1 px heightmap pixel error so the
    patches do not crack when the camera moves.
 3. `drape/map.png` is still in the bundle, but the importer now builds the ground texture
-   from `terrain/classes.bin` and the legend colours (532 × 640 px for Can Camps, sampled
+   from `terrain/classes.bin` and the legend colours (528 × 638 px for Can Camps, sampled
    with the same `ClassAt` the walker uses), so the ground reads as the rasterised terrain
    classes instead of the OCAD photo. The drape still covers the whole OCAD sheet; the
    heightmap, class raster and vectors are cropped to the map content. The R8 `classes`
@@ -166,6 +183,11 @@ rules into versioned bundle data. Each needs an ADR before it closes a door.
   converted with the local OpenOrienteering Mapper bundle before Phase 0.
 - Terrain providers are public services with their own coverage, formats and quirks: the ICGC
   gateway rewrites `coverage=icc:met5`, and Kartverket serves one 1 km tile per request.
+- Automatic alignment needs enough contour lines and streams in the OCAD map. A map without
+  them still needs a verified config or a manual terrain source; the pipeline stops instead
+  of guessing.
+- Location hints are projected easting/northing or a projected bbox. Latitude/longitude
+  hints and map-name geocoding are documented but not implemented.
 - The tooling is offline and local. Output lands in ignored `data/out/`; there is no server,
   no upload endpoint and no database.
 - The Unity importer runs in the Editor and regenerates `Assets/VirtualO/Generated/`; that
@@ -176,5 +198,7 @@ rules into versioned bundle data. Each needs an ADR before it closes a door.
 The bundle contract and the provider rules currently live in [Phase 0 handoff](phase0-handoff.md)
 and the session notes. The Unity project placement and the bundle-as-contract decision are
 recorded as [ADR 0002](decisions/0002-map-bundle-is-the-unity-importer-contract.md) and
-[ADR 0003](decisions/0003-unity-project-at-the-repository-root-with-urp.md). The full list
-is in [Decisions](decisions/index.md).
+[ADR 0003](decisions/0003-unity-project-at-the-repository-root-with-urp.md); georeferencing
+as [ADR 0004](decisions/0004-affine-georeferencing-for-rotated-maps.md) and
+[ADR 0006](decisions/0006-automatic-alignment-to-the-dtm.md). The full list is in
+[Decisions](decisions/index.md).
