@@ -31,7 +31,7 @@ the domain and the docs, it belongs here. Do not explain a term twice: link to t
 | **Map content** | The playable part of the sheet: every non-text object left after the rasteriser removes map furniture (meridian grid, detached legend, captions and paper margin). Its bounding box becomes the bundle extent. | `rasterize-classes.mjs`, `manifest.mapContent` |
 | **Contour-derived elevation** | A planned alternative to a DTM: reconstruct a relative heightmap from the map's own contour lines when no provider covers the map. See [Roadmap](roadmap.md) milestone M4. | Not implemented |
 | **Map furniture** | Non-terrain material on the sheet: meridian grid lines, the detached legend panel, captions and the paper margin. | `rasterize-classes.mjs` |
-| **Meridian grid** | Repeated, regularly spaced near-vertical map-grid lines; detected geometrically and excluded, never by colour or symbol code. | `rasterize-classes.mjs` |
+| **Meridian grid** | Repeated, regularly spaced near-vertical map-grid lines; detected geometrically (a lattice plus short collinear fragments) and excluded, never by colour or symbol code. | `rasterize-classes.mjs` |
 | **Legend panel** | A detached legend identified by a title (`Llegenda`, `Legend`, `Leyenda`…); its samples and captions are excluded with it. | `rasterize-classes.mjs` |
 | **Terrain provider** | The public service selected by CRS to supply the DTM: ICGC (Catalonia), IGN (France) or Kartverket (Norway). | `resolve-terrain-source.mjs` |
 

@@ -192,15 +192,70 @@ function detectMeridians(features, mapHeight, mapWidth) {
       mergedFamilies.splice(mergedFamilies.indexOf(duplicate), 1)
     }
   }
+  const spacingFamilies = mergedFamilies.map((family) => ({
+    spacing: medianSpacing(family.features, candidates),
+    features: family.features.sort((a, b) => a - b),
+  }))
+  const meridianXs = spacingFamilies.flatMap((family) =>
+    family.features.map((featureIndex) => candidates.find((item) => item.featureIndex === featureIndex).x))
+
+  // A grid line can be broken into short pieces that never reach the 18% height
+  // threshold: one map may draw its northern tip as a separate 270 m segment, or
+  // repeat a fragment of an existing line. Once the lattice is known, exclude any
+  // short straight vertical line that lies on a detected meridian or on an
+  // unoccupied lattice slot. Segments shorter than 20 m stay as map detail, and
+  // slots already covered by a detected meridian are ignored so a real feature
+  // that merely runs parallel to the grid is not removed.
+  const slots = []
+  for (const family of spacingFamilies) {
+    for (const featureIndex of family.features) {
+      const x = candidates.find((item) => item.featureIndex === featureIndex).x
+      for (let multiple = -3; multiple <= 3; multiple += 1) slots.push(x + multiple * family.spacing)
+    }
+  }
+  const uniqueSlots = []
+  for (const slot of slots.sort((a, b) => a - b)) {
+    if (!uniqueSlots.some((existing) => Math.abs(existing - slot) <= 2)) uniqueSlots.push(slot)
+  }
+  const openSlots = uniqueSlots.filter((slot) => !meridianXs.some((x) => Math.abs(x - slot) <= 3))
+
+  const fragments = new Set()
+  for (let featureIndex = 0; featureIndex < features.length; featureIndex += 1) {
+    let isFragment = false
+    for (const points of lineParts(features[featureIndex].geometry)) {
+      if (points.length < 2) continue
+      let length = 0
+      let minX = Infinity, maxX = -Infinity
+      for (let i = 0; i < points.length; i += 1) {
+        minX = Math.min(minX, points[i][0]); maxX = Math.max(maxX, points[i][0])
+        if (i > 0) length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])
+      }
+      const [startX, startY] = points[0]
+      const [endX, endY] = points.at(-1)
+      const dx = Math.abs(endX - startX)
+      const dy = Math.abs(endY - startY)
+      const straightness = length > 0 ? Math.hypot(dx, dy) / length : 0
+      if (dy < 20 || dx > Math.max(2, dy * 0.0015) || straightness < 0.99999) continue
+      const x = (minX + maxX) / 2
+      const onDetectedLine = meridianXs.some((meridianX) => Math.abs(meridianX - x) <= 1)
+      const onOpenSlot = openSlots.some((slot) => Math.abs(slot - x) <= 1.5)
+      if (onDetectedLine || onOpenSlot) {
+        isFragment = true
+        break
+      }
+    }
+    if (isFragment) fragments.add(featureIndex)
+  }
+  const fragmentFeatures = [...fragments].filter((featureIndex) => !detected.has(featureIndex))
+  for (const featureIndex of fragmentFeatures) detected.add(featureIndex)
+
   return {
     featureIndices: detected,
     candidateFeatures: new Set(candidates.map((item) => item.featureIndex)).size,
+    fragmentFeatures,
     excludedFeatures: detected.size,
-    spacingFamilies: mergedFamilies.map((family) => ({
-      spacing: medianSpacing(family.features, candidates),
-      features: family.features.sort((a, b) => a - b),
-    })),
-    method: 'exclude straight N-S line features (>=18% map height, <=0.15 degrees from vertical) only when they belong to a repeated, regularly spaced x-coordinate lattice; independent of symbol colour/code',
+    spacingFamilies,
+    method: 'exclude straight N-S line features (>=18% map height, <=0.15 degrees from vertical) only when they belong to a repeated, regularly spaced x-coordinate lattice; also exclude short straight vertical fragments (>=20 m) collinear with a detected meridian or an unoccupied lattice slot; independent of symbol colour/code',
   }
 }
 
@@ -566,7 +621,9 @@ const metadata = {
   unmappedFeatures,
   excludedFeatures: collection.features.length - mappedFeatures - unmappedFeatures,
   excludedMeridianFeatures: meridianDetection.excludedFeatures,
+  excludedMeridianFragments: meridianDetection.fragmentFeatures.length,
   meridianCandidates: meridianDetection.candidateFeatures,
+  meridianFragmentFeatures: meridianDetection.fragmentFeatures,
   meridianSpacingFamilies: meridianDetection.spacingFamilies,
   excludedLegendFeatures: legendDetection.excludedFeatures,
   legendAnchors: legendDetection.anchors,

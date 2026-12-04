@@ -13,7 +13,10 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
   or the verified white-forest footprint assigns it a class.
 - Contour lines are not a terrain class; elevation comes from the DTM.
 - Long, nearly vertical lines are excluded only when at least five form a repeated x-spacing
-  lattice. This detection is independent of symbol code and colour.
+  lattice. This detection is independent of symbol code and colour. Short straight vertical
+  fragments (≥20 m) that are collinear with a detected meridian or an unoccupied lattice
+  slot are excluded too; slots already covered by a detected meridian are ignored so a real
+  feature that merely runs parallel to the grid is kept.
 - An external legend is excluded only when a recognizable legend-title text lies outside the
   densest map-content footprint; nearby out-of-footprint features are then treated as map
   furniture, not terrain.

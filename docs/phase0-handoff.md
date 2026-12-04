@@ -384,8 +384,14 @@ perfectly straight north/south lines that form a repeated, regularly spaced grid
 X coordinates. This geometric rule does not depend on OCAD symbol code, description or colour.
 It excludes only features in a detected grid family (at least five lines), not an isolated
 north/south river or path, and records the detection rule and counts in the class metadata.
-For Can Camps, it detected and excluded 17 grid lines in two spacing families (~250 m); the
-water-class raster dropped from 7,881 to 3,421 cells while other water features remained.
+Once the lattice is known it also excludes short straight vertical fragments (at least 20 m)
+that are collinear with a detected meridian or an unoccupied lattice slot — a grid line broken
+into a short piece or duplicated by a second object would otherwise survive; lattice slots
+already covered by a detected meridian are ignored so a real feature that merely runs parallel
+to the grid is not removed.
+For Can Camps, it detected and excluded 17 grid lines in two spacing families (~250 m) plus
+two short collinear fragments; the water-class raster dropped from 7,881 to 3,421 cells while
+other water features remained.
 
 Legend material is filtered separately. The rasteriser looks for an explicit legend-title
 text (for example `Legend`, `Legende`, `Leyenda` or `Llegenda`), estimates the map-content

@@ -14,6 +14,7 @@ and what is still pending.
 | 2026-11-30 | [Unity Play test fixes](2026-11-30-unity-playtest.md) | `ea9a5bf`, `d7d8de7` | Terrain placement, heights, material, local coordinates, rasterised ground |
 | 2026-12-01 | [Can Camps affine georeferencing](2026-12-01-can-camps-affine.md) | `bdf9b7d` + this session | Four-point affine fit, rotated extent, rebuilt bundle |
 | 2026-12-04 | [Crop the bundle to the map content](2026-12-04-crop-to-map-content.md) | `ce53801`, `2b9ea45` | Terrain cropped to the map content: 2,660 × 3,200 m instead of the whole sheet |
+| 2026-12-04 | [Automatic alignment and meridian-fragment removal](2026-12-04-automatic-alignment-and-meridian-fragments.md) | `304d2b8`, `ab64538` + this session | Automatic similarity to the DTM, documented location order, removes short collinear meridian fragments |
 
 ## Naming convention
 

@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-04** (the Can Camps placement is automatic; the bundle is cropped to the map content)_
+_Last updated: **2026-12-04** (northern meridian remnants removed; the Can Camps bundle is rebuilt)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -51,6 +51,7 @@ of every session and updated at the end — see
 
 ## Done
 
+- [x] Fixed two northern meridian remnants. Investigating `meridianSpacingFamilies`, `classes/metadata.json` and the class raster showed both survivors are short straight vertical fragments (not part of any feature that reached the 18% height threshold): feature 8079, a separate 271 m `306` segment in the north-west on an unoccupied lattice slot, and feature 8054, a 35 m duplicate at the same X as detected meridian 8053. `rasterize-classes.mjs` now, after building each lattice family, also excludes straight vertical lines of at least 20 m that are collinear with a detected meridian or an unoccupied lattice slot; slots already covered by a detected meridian are ignored so real features running parallel to the grid are kept (a 44 m `201` cliff at X+2.6 m is not removed). Detection stays purely geometric, never by symbol code or colour; metadata gains `excludedMeridianFragments`, `meridianCandidates` and `meridianFragmentFeatures`. Can Camps excludes 19 grid features (17 + 2) and 101 legend features; the bundle is rebuilt (`528 x 638` cells at 5 m, `2640 x 3190 m`, `minCol 1 maxCol 528 minRow 9 maxRow 646`, mapped 5085, `excludedFeatures` 120, `classifiedCells` 261185, `forest_runnable` 35981). `tasks.ps1 -Check` passes. Pending visual confirmation in Unity.
 - [x] Replaced the manual Can Camps control-point transform with an automatic similarity fitted to the map's own contours and streams: contour flatness 1.713 -> 1.501 m and stream valley 2.176 -> 2.841 m, with no manual point checking. Added `align-to-dtm.mjs`, the documented location-method resolver `map-location.mjs`, and `--auto-align`/`--location` in `build-map.mjs`; validated a 500 m and a 1 km location hint, rebuilt the bundle, saved the comparison image at `docs/assets/screenshots/2026-12-04-can-camps-auto-alignment.png`, and recorded [ADR 0006](decisions/0006-automatic-alignment-to-the-dtm.md). Visual verification of the rebuilt bundle is still pending.
 - [x] Integrated the Phase 0 OCAD pipeline and sample outputs into the Virtual-O repository; verified with `npm.cmd install` and `npm.cmd run phase0`.
 - [x] Removed the npm audit vulnerabilities without breaking Phase 0; verified with `npm.cmd ci`, `npm.cmd run phase0` and `npm.cmd audit`.

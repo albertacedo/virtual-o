@@ -85,4 +85,5 @@ nav:
       - "2026-11-30 · Unity Play test fixes": sessions/2026-11-30-unity-playtest.md
       - "2026-12-01 · Can Camps affine georeferencing": sessions/2026-12-01-can-camps-affine.md
       - "2026-12-04 · Crop the bundle to the map content": sessions/2026-12-04-crop-to-map-content.md
+      - "2026-12-04 · Automatic alignment and meridian-fragment removal": sessions/2026-12-04-automatic-alignment-and-meridian-fragments.md
   - Archive: archive/index.md
