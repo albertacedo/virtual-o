@@ -87,4 +87,5 @@ nav:
       - "2026-12-01 · Can Camps affine georeferencing": sessions/2026-12-01-can-camps-affine.md
       - "2026-12-04 · Crop the bundle to the map content": sessions/2026-12-04-crop-to-map-content.md
       - "2026-12-04 · Automatic alignment and meridian-fragment removal": sessions/2026-12-04-automatic-alignment-and-meridian-fragments.md
+      - "2026-12-05 · Class raster at 1 m and sliver fill": sessions/2026-12-05-class-raster-1m-and-sliver-fill.md
   - Archive: archive/index.md

@@ -7,11 +7,12 @@ downloads a real terrain model, classifies the map symbols into terrain classes 
 world. Phase 0, Phase 1 and the Unity importer are implemented.
 
 !!! info "Status"
-    Working as of **2026-12-04**: a resumable command builds terrain bundles from supported
+    Working as of **2026-12-05**: a resumable command builds terrain bundles from supported
     OCAD maps, places them automatically by fitting their contours and streams to the DTM,
     crops the result to the map content so the legend and the empty paper margin are not part
     of the world, and the Unity 6.3/URP importer turns the Can Camps bundle into a playable
-    terrain with terrain-driven movement. Everything else is tracked in
+    terrain with terrain-driven movement. Terrain classes are rasterised at 1 m with real line
+    widths, so paths and streams stay continuous and walkable. Everything else is tracked in
     [Status](status.md).
 
 ## What it does
