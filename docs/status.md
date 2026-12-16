@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-16** (Phase 0 handoff translated to English; stale visual-check notes fixed in index and roadmap)_
+_Last updated: **2026-12-16** (Bugeat Nord validated as the second automatic-alignment map; Phase 0 handoff translated to English)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -10,7 +10,6 @@ of every session and updated at the end — see
 
 ### Next up
 
-- [ ] Validate the automatic contour/stream alignment on a second map (Llinars or Bugeat) and record the metrics; Can Camps is the only map tested end to end so far.
 - [ ] Extend DTM acquisition to additional countries and terrain-data providers beyond Catalonia and France.
 - [ ] Generalise terrain-data selection so the map CRS/location selects the appropriate country provider instead of assuming ICGC/Catalonia.
 
@@ -49,6 +48,7 @@ of every session and updated at the end — see
 
 ## Done
 
+- [x] Validated the automatic contour/stream alignment on a second map: **Bugeat Nord** (`Bugeat Nord-converted.ocd`, EPSG:27572, IGN RGE ALTI 5 m DTM padded by 250 m) via `build-map --crs-override data/georeferencing/bugeat-nord-crs.json --auto-align`. 90 contour parts / 34.2 km and 17 stream parts / 3.6 km; contour flatness 1.375 → **1.247 m** (median 1.069 → 0.981, p90 2.022 → 1.712), stream valley 0.229 → **0.245 m**, scale 0.996821, rotation −0.0215°, translation 1.1 m west, coverage `mapFits: true` with no warnings. Bundle v2 cropped to 1,700 × 1,510 m (heightmap 340 × 302 at 5 m, class raster 1,700 × 1,510 at 1 m, all 2,364 vectors kept); class preview inspected. Report and overlay saved in `data/out/bugeat-auto/`; overlay copied to `docs/assets/screenshots/2026-12-16-bugeat-auto-alignment.png`. Documented in [Georeferencing](georeferencing.md#bugeat-nord-result) and the `automatic-alignment` skill.
 - [x] Translated the remaining Catalan sections of `docs/phase0-handoff.md` to English (title, goal, decisions, Phase 0 overview, test map, `inspect.mjs`, planned architecture, bundle format, Terrain-O reuse, recommended next step, new-machine notes) and fixed the stale "visual walk-through pending" claim in `docs/index.md` and `docs/roadmap.md` to match the 2026-12-05 Play-test acceptance.
 - [x] Resynced this machine's checkout after `main` had moved six commits during the session: the local Can Camps bundle was still the 2026-12-02 build (affine, 5 m, pre-fragment-fix) and the visual check I had started from was already closed on 2026-12-05 with the 1 m raster. Discarded the unpushed local commit, rebuilt from the existing ICGC DTM and `can-camps-auto.json` on the current code, and verified: class grid 2,640 × 3,190 at 1 m, heightmap 528 × 638 at 5 m, bundle v2, 34,609 sliver and 2,995 speck cells reassigned, no vertical water run ≥ 30 m in the northern band, green batch `ImportAndVerify`.
 - [x] Filled the sub-metre gaps that OCAD leaves between adjacent area symbols: at 1 m they became lines and blobs of unclassified cells that the white-forest fallback painted near-white, so two forests that meet looked speckled. `rasterize-classes.mjs` now fills thin slivers (3 × 3 opening of the unclassified mask, majority vote in a 5 × 5 window) and small enclosed blobs (≤ 24 cells touching at least two classes) with the neighbouring class **before** the fallback; a blob inside a single class is kept as a real clearing. Can Camps: 34,609 sliver cells and 2,995 speck cells reassigned, runnable-forest components 5,359 → 768 with none smaller than five cells, white forest 880,447 → 842,843 cells, rasterise time 2.5 s → 3.9 s. Verified with 4× zoom renders of two junctions and the full map. `metadata.json` records the counts under `sliverFill`.

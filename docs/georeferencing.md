@@ -158,6 +158,46 @@ flatness of 1.504 m (from 5.639 m) and a stream valley of 2.845 m (from −0.02 
 the same map content. That is the evidence that a rough hint is enough to start,
 at least on this map; it is not a guarantee for a hint several kilometres off.
 
+### Bugeat Nord result
+
+Bugeat Nord was the second map validated end to end. It is a 1:10,000 forest map in
+EPSG:27572 with preserved projected coordinates and no CRS in its OCAD metadata; the
+verified CRS override places its north-west corner at 568,215 E, 2,069,424.8 N without any
+control points. The run used the IGN RGE ALTI 5 m DTM, padded by 250 m around the sheet so
+the fit could move inside the raster (441 × 403 cells, 673.15–766.07 m), and the map's own
+90 contour parts (34.2 km) and 17 stream parts (3.6 km).
+
+| Metric | Initial (CRS override anchor) | Automatic similarity |
+|---|---:|---:|
+| Contour flatness (m, lower is better) | 1.375 | **1.247** |
+| Contour median deviation (m) | 1.069 | 0.981 |
+| Contour p90 deviation (m) | 2.022 | 1.712 |
+| Stream valley (m, higher is better) | 0.229 | **0.245** |
+| Scale | 1.000000 | 0.996821 |
+| Rotation | 0° | −0.021° |
+| Translation easting / northing (m) | 568,215 / 2,069,424.8 | 568,213.883 / 2,069,424.744 |
+
+The fit moved the sheet only 1.1 m west, scaled it by 0.32 % and rotated it by 0.021°; both
+metrics improved and the fitted map fits inside the DTM (`mapFits: true`, no warnings). The
+fitted bundle was cropped to 1,700 × 1,510 m of map content (heightmap 340 × 302 cells at
+5 m, class raster 1,700 × 1,510 at 1 m, all 2,364 vectors kept), with a map-content crop
+that matches the sheet. This confirms the method on a second provider (IGN) and a second
+CRS (EPSG:27572), not only on ICGC/Catalonia.
+
+![Bugeat Nord: initial versus fitted alignment](assets/screenshots/2026-12-16-bugeat-auto-alignment.png)
+
+Reproduce with:
+
+```powershell
+npm.cmd run build-map -- "data/input/Bugeat Nord-converted.ocd" `
+  --output data/out/bugeat-auto `
+  --crs-override data/georeferencing/bugeat-nord-crs.json --auto-align
+```
+
+`--auto-align` pads the downloaded DTM by 250 m around the sheet. Bugeat's initial sheet
+extent equals the original DTM extent, so fitting against an unpadded DTM fails the coverage
+check even for a one-metre shift.
+
 ## Data files
 
 | Path | Committed? | Contents |

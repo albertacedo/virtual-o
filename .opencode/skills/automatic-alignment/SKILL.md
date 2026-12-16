@@ -71,3 +71,20 @@ node tools/phase1/align-to-dtm.mjs data/out/<map> data/out/<map>/dtm `
    session note and `docs/status.md`; keep the report and the overlay as evidence.
 4. Re-check `manifest.mapContent` and the class preview after the rebuild: a wrong placement
    changes the crop as well.
+
+## Bugeat Nord: validated second map
+
+```powershell
+npm.cmd run build-map -- "data/input/Bugeat Nord-converted.ocd" `
+  --output data/out/bugeat-auto `
+  --crs-override data/georeferencing/bugeat-nord-crs.json --auto-align
+```
+
+- Initial placement is the CRS-override anchor (NW 568,215 E, 2,069,424.8 N); 90 contour
+  parts / 34.2 km, 17 stream parts / 3.6 km.
+- Flatness 1.375 → **1.247 m** (median 1.069 → 0.981, p90 2.022 → 1.712); stream valley
+  0.229 → **0.245 m**; scale 0.996821; rotation −0.0215°; translation 1.1 m; coverage true.
+- `--auto-align` pads the downloaded DTM by 250 m; Bugeat's sheet equals the unpadded DTM
+  extent, so a standalone fit on the unpadded DTM fails coverage even for a 1 m shift.
+- Bundle v2: 1,700 × 1,510 m content, heightmap 340 × 302 at 5 m, classes at 1 m, 2,364/2,364
+  vectors. Overlay: `docs/assets/screenshots/2026-12-16-bugeat-auto-alignment.png`.
