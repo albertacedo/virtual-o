@@ -2,9 +2,9 @@
 
 ## Current gaps
 
-1. **Unity importer shipped, visual verification pending** — `map.bundle` loads into a
-   playable Unity 6.3/URP terrain (Can Camps); the scene still needs to be opened and walked
-   through, and the vectors are not yet imported as geometry.
+1. **Unity importer shipped, vectors not yet imported** — `map.bundle` loads into a
+   playable Unity 6.3/URP terrain (Can Camps, accepted in a Play test on 2026-12-05); roads,
+   walls, buildings, cliffs and trees are still raster classes or painted lines.
 2. **Three terrain providers only** — ICGC/Catalonia, IGN/France and one Kartverket tile.
    A map from another country, or a multi-tile Norwegian map, stops the pipeline.
 3. **Terrain classes are provisional** — they describe map symbols, not movement speeds.
@@ -27,7 +27,7 @@ Ordered by value / effort ratio:
 
 | # | What | Why | Effort |
 |---|---|---|---|
-| 1 | Unity importer and the first playable terrain from the Can Camps bundle | **Done** (Unity 6.3/URP, numerical verification). Visual walk-through and vector import remain. | High |
+| 1 | Unity importer and the first playable terrain from the Can Camps bundle | **Done** (Unity 6.3/URP, numerically verified and accepted in a Play test). Vector import remains. | High |
 | 2 | Generalise terrain selection and add providers beyond the three CRSs | Every map outside Catalonia, France or a Norwegian sample currently stalls. | Mid |
 | 3 | Turn terrain classes into movement rules | The classes exist but no gameplay consumes them; the rules belong in versioned data, not code. | Mid |
 | 4 | OCAD 10+ reader coverage and a documented OCAD 9 conversion path | Legacy maps are common and today the pipeline refuses them. | Mid |

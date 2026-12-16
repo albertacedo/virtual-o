@@ -1,31 +1,31 @@
-﻿# Virtual-O — Handoff de sessió
+﻿# Virtual-O — Session handoff
 
-Data: 2026-11-25
+Date: 2026-11-25
 
-## Objectiu del projecte
+## Project goal
 
-Desenvolupar un joc 3D de curses d’orientació en Unity, amb mapes modelats en 3D. Els usuaris haurien de poder pujar mapes OCAD i convertir-los en mons 3D jugables.
+Develop a 3D orienteering racing game in Unity, with maps modelled in 3D. Users should be able to upload OCAD maps and convert them into playable 3D worlds.
 
-## Decisions preses
+## Decisions made
 
-- Separar el conversor offline del joc Unity.
-- El conversor genera un paquet intermedi (`map.bundle`) que Unity només ha de carregar.
-- Fer servir dades versionades per traduir símbols OCAD a elements 3D i paràmetres de gameplay.
-- Fer servir LiDAR/DTM per al relleu real quan sigui possible.
-- Començar amb `ocad2geojson` per validar el pipeline; més endavant revisar la qüestió AGPL i decidir entre executar-lo com a procés separat, obtenir una llicència alternativa o escriure un parser propi.
-- Reutilitzar idees i parts del projecte Terrain-O, però no el seu viewer Three.js ni les seves fonts de dades noruegues.
+- Keep the offline converter separate from the Unity game.
+- The converter produces an intermediate package (`map.bundle`) that Unity only has to load.
+- Use versioned data to translate OCAD symbols into 3D elements and gameplay parameters.
+- Use LiDAR/DTM for real relief where possible.
+- Start with `ocad2geojson` to validate the pipeline; later review the AGPL question and decide between running it as a separate process, obtaining an alternative licence or writing our own parser.
+- Reuse ideas and parts of the Terrain-O project, but not its Three.js viewer or its Norwegian data sources.
 
-## Projecte actual
+## Current project
 
-Ruta:
+Path:
 
 ```text
 C:\Users\alber\OneDrive\Documents\Albert\OpenCode\Virtual-O
 ```
 
-És un projecte Node.js independent del projecte Unity existent (`Documents\Unity Game`, que és un prototip 2D de deckbuilder).
+It is a standalone Node.js project, separate from the existing Unity project (`Documents\Unity Game`, which is a 2D deckbuilder prototype).
 
-Estructura important:
+Important structure:
 
 ```text
 Virtual-O/
@@ -34,21 +34,21 @@ Virtual-O/
   README.md
   .gitignore
   data/
-    input/                  mapes .ocd d’entrada
-    out/                    resultats generats, ignorats per git
+    input/                  input .ocd maps
+    out/                    generated output, ignored by git
   tools/
     phase0/
-      inspect.mjs           eina de la Fase 0
+      inspect.mjs           Phase 0 tool
   docs/
-    phase0-handoff.md       aquest document
+    phase0-handoff.md       this document
 ```
 
-## Fase 0 implementada
+## Phase 0 implemented
 
-L’eina llegeix un `.ocd` i genera:
+The tool reads a `.ocd` and produces:
 
 ```text
-data/out/<nom-mapa>/
+data/out/<map-name>/
   report.md
   info.json
   symbols.json
@@ -59,7 +59,7 @@ data/out/<nom-mapa>/
   map.png
 ```
 
-La comanda és:
+The command is:
 
 ```powershell
 cd "C:\Users\alber\OneDrive\Documents\Albert\OpenCode\Virtual-O"
@@ -67,96 +67,96 @@ npm.cmd install
 npm.cmd run phase0
 ```
 
-Sense arguments agafa el primer `.ocd` de `data/input`.
-Amb un fitxer concret:
+With no arguments it takes the first `.ocd` in `data/input`.
+With a specific file:
 
 ```powershell
-npm.cmd run phase0 -- "data/input/el-teu-mapa.ocd"
+npm.cmd run phase0 -- "data/input/your-map.ocd"
 ```
 
-A Windows, `npm` pot estar bloquejat per la política de PowerShell. En aquest cas usar `npm.cmd`.
+On Windows, `npm` may be blocked by the PowerShell policy. In that case use `npm.cmd`.
 
-## Mapa de prova
+## Test map
 
-Actualment existeix:
+Currently there is:
 
 ```text
 data/input/sample-langvatnet.ocd
 ```
 
-És un retall de prova del projecte Terrain-O, no un mapa propi de Catalunya.
-Resultat:
+It is a test crop from the Terrain-O project, not a map of Catalonia itself.
+Result:
 
 - OCAD 2018, file format 12
-- Escala 1:10.000
+- Scale 1:10,000
 - EPSG:32632 (WGS 84 / UTM zone 32N)
-- 357,3 m × 262,8 m
-- 9,4 ha
-- 149 objectes
-- 188 símbols definits, 35 usats
-- Render SVG/PNG correcte
+- 357.3 m × 262.8 m
+- 9.4 ha
+- 149 objects
+- 188 symbols defined, 35 used
+- Correct SVG/PNG render
 
-El resultat és a:
+The result is in:
 
 ```text
 data/out/sample-langvatnet/
 ```
 
-Avisos esperats:
+Expected warnings:
 
-- El mapa és petit perquè és un retall.
-- Té un objecte de text, que no té significat 3D.
-- El parser ignora dos símbols rectangle de decoració.
+- The map is small because it is a crop.
+- It has one text object, which has no 3D meaning.
+- The parser ignores two decoration rectangle symbols.
 
-Conclusió (2026-11-26): el retall és adequat com a prova de fum del pipeline
-(georeferenciat, 146 objectes de terreny i polígons de sòl que cobreixen el mapa),
-però no com a món jugable: 9,4 ha i 149 objectes són massa petits. El proper mapa de
-referència ha de ser un mapa de cursa complet.
+Conclusion (2026-11-26): the crop is suitable as a pipeline smoke test
+(georeferenced, 146 terrain objects and ground polygons covering the map),
+but not as a playable world: 9.4 ha and 149 objects are too small. The next reference
+map must be a complete race map.
 
-## Funcionalitat de `inspect.mjs`
+## Functionality of `inspect.mjs`
 
-- Llegeix OCAD amb `ocad2geojson`.
-- Extreu versió, escala, CRS, origen, extensió i warnings.
-- Exporta una feature per objecte, no per element gràfic del símbol.
-- Exporta geometria en metres projectats.
-- Afegeix als atributs: número de símbol, codi, subcodi, descripció, tipus i categoria.
-- Genera coordenades locals amb origen NW:
-  - X creix cap a l’est.
-  - Z equivalent creix cap al sud.
-  - Això evita passar coordenades UTM enormes directament a Unity.
-- Genera `symbols.csv` amb una columna `mapped_to` buida.
-- Classifica provisionalment símbols:
-  - `terrain`: codis < 600
+- Reads OCAD with `ocad2geojson`.
+- Extracts version, scale, CRS, origin, extent and warnings.
+- Exports one feature per object, not per graphic element of the symbol.
+- Exports geometry in projected metres.
+- Adds to the attributes: symbol number, code, subcode, description, type and category.
+- Generates local coordinates with a north-west origin:
+  - X grows east.
+  - Equivalent Z grows south.
+  - This avoids passing huge UTM coordinates directly to Unity.
+- Generates `symbols.csv` with an empty `mapped_to` column.
+- Provisionally classifies symbols:
+  - `terrain`: codes < 600
   - `technical`: 600–699
   - `course`: 700–899
-  - `text`: símbols de text o codis >= 900
+  - `text`: text symbols or codes >= 900
 
-## Arquitectura prevista
+## Planned architecture
 
 ```text
 .ocd
-  -> ingesta i validació
-  -> OCAD -> vectors GeoJSON/SVG
+  -> ingestion and validation
+  -> OCAD -> GeoJSON/SVG vectors
   -> DTM/LiDAR -> heightmap
-  -> mapping de símbols
-  -> rasterització de classes i objectes 3D
+  -> symbol mapping
+  -> rasterisation of classes and 3D objects
   -> map.bundle
-  -> importer Unity
-  -> terreny, vegetació, obstacles, mapa i cursa
+  -> Unity importer
+  -> terrain, vegetation, obstacles, map and course
 ```
 
 Components:
 
-1. Ingesta OCAD: comprovar format, escala, CRS i extensió.
-2. Vectorització: obtenir punts, línies i polígons amb el número de símbol.
-3. Terreny: DTM/LiDAR com a font principal; corbes de nivell com a fallback.
-4. Semàntica: convertir símbols en classes (`forest`, `marsh`, `cliff`, etc.) i velocitats.
-5. Empaquetat: tiles, heightmap, classes, objectes, mapa i manifest.
-6. Unity: importar el bundle i construir el món jugable.
+1. OCAD ingestion: check format, scale, CRS and extent.
+2. Vectorisation: obtain points, lines and polygons with the symbol number.
+3. Terrain: DTM/LiDAR as the main source; contour lines as fallback.
+4. Semantics: turn symbols into classes (`forest`, `marsh`, `cliff`, etc.) and speeds.
+5. Packaging: tiles, heightmap, classes, objects, map and manifest.
+6. Unity: import the bundle and build the playable world.
 
-## Format `map.bundle` proposat
+## Proposed `map.bundle` format
 
-Inspirat en el directori `worlds/<name>/` de Terrain-O:
+Inspired by Terrain-O's `worlds/<name>/` directory:
 
 ```text
 manifest.json
@@ -171,43 +171,57 @@ map.jpg
 vectors/objects.geojson
 ```
 
-El manifest hauria d’incloure com a mínim:
+The manifest should include at least:
 
-- versió del bundle
-- hash de l’entrada
-- CRS original
-- origen local
-- amplada/altura
-- resolució
-- mida dels tiles
-- seed de generació
-- versió del mapping de símbols
-- informació de l’estàndard ISOM/ISSprOM
+- bundle version
+- input hash
+- original CRS
+- local origin
+- width/height
+- resolution
+- tile size
+- generation seed
+- symbol mapping version
+- ISOM/ISSprOM standard information
 
-## Terrain-O: què reutilitzar
+## Terrain-O: what to reuse
 
-Projecte: `arnesor/terraino`.
+Project: `arnesor/terraino`.
 
-Reutilitzable/conceptualment útil:
+Reusable/conceptually useful:
 
-- lectura i exportació OCAD
-- pipeline d’ingesta/processament
-- taules `isom2000.toml` i `isom2017.toml`
-- generació d’arbres amb LiDAR
-- fusió de terreny, vegetació i objectes
-- tractament de penya-segats, roques, camins i aigua
-- sistema de chunks i LOD
-- format d’exportació del món
+- OCAD reading and export
+- ingestion/processing pipeline
+- `isom2000.toml` and `isom2017.toml` tables
+- tree generation with LiDAR
+- fusion of terrain, vegetation and objects
+- handling cliffs, rocks, paths and water
+- chunks and LOD system
+- world export format
 
-No reutilitzar directament:
+Do not reuse directly:
 
-- viewer Three.js, perquè el runtime final serà Unity
-- fetchers noruecs (Kartverket, NIBIO, etc.)
-- dades o assets sense revisar llicència
+- Three.js viewer, because the final runtime will be Unity
+- Norwegian fetchers (Kartverket, NIBIO, etc.)
+- data or assets without a licence review
 
-Important: el projecte Terrain-O és MIT, però el seu `tools/ocad-export` fa servir `ocad2geojson`, que és AGPL-3.0. Cal mantenir aquesta part separada o revisar la solució abans de fer un servei públic/producte comercial.
+Important: Terrain-O is MIT, but its `tools/ocad-export` uses `ocad2geojson`, which is AGPL-3.0. Keep this part separate or review the solution before building a public service or commercial product.
 
-## Proper pas recomanat
+## Recommended next step
+
+1. Put a real user `.ocd` in `data/input`.
+2. Run Phase 0.
+3. Review `report.md`, `map.png` and `symbols.csv`.
+4. Confirm:
+   - whether the map is georeferenced;
+   - which CRS it uses, probably EPSG:25831 if it is Catalonia;
+   - the real extent;
+   - which symbols it actually uses.
+5. Start Phase 1 with a small map and a local DTM/heightmap, still without complex LiDAR:
+   - generate `heightmap`;
+   - rasterise basic classes;
+   - export the first `map.bundle`;
+   - create a minimal Unity importer.
 
 For the Llinars del Vallès sprint map, Phase 0 was followed by a provisional
 georeferencing step using the municipal football pitch as a known anchor. The
@@ -263,32 +277,19 @@ The heightmap keeps the DTM grid (528 × 638 cells at 5 m) and the class raster 
 grid (2,640 × 3,190 cells at 1 m); both share the cropped extent. The importer does not use
 the drape.
 
-1. Posar un `.ocd` real de l’usuari a `data/input`.
-2. Executar la Fase 0.
-3. Revisar `report.md`, `map.png` i `symbols.csv`.
-4. Confirmar:
-   - si el mapa està georeferenciat;
-   - quin CRS utilitza, probablement EPSG:25831 si és Catalunya;
-   - l’extensió real;
-   - quins símbols usa de veritat.
-5. Començar la Fase 1 amb un mapa petit i un DTM/heightmap local, encara sense LiDAR complex:
-   - generar `heightmap`;
-   - rasteritzar classes bàsiques;
-   - exportar el primer `map.bundle`;
-   - crear un importer mínim a Unity.
+## Notes for continuing on another computer
 
-## Notes per continuar en un altre ordinador
-
-- Copiar tota la carpeta `Virtual-O`.
-- Executar `npm.cmd install`.
-- Posar el mapa `.ocd` a `data/input`.
-- Executar `npm.cmd run phase0`.
-- Per a mapes OCAD 9 o anteriors, obrir-los amb OpenOrienteering Mapper i desar una còpia
-  en OCAD 12 abans d’executar la Fase 0. En aquesta màquina el conversor local és a
-  `tools/mapper/` (està ignorat per Git; cal restaurar-lo des de la còpia local o instal·lar
-  Mapper de nou).
-- No cal copiar `data/out`, perquè són fitxers generats i estan ignorats per git.
-- Si es vol continuar amb Unity, el projecte actual de Unity és una carpeta separada i no és encara el projecte 3D final.
+- Copy the whole `Virtual-O` folder.
+- Run `npm.cmd install`.
+- Put the `.ocd` map in `data/input`.
+- Run `npm.cmd run phase0`.
+- For OCAD 9 or older maps, open them with OpenOrienteering Mapper and save a copy
+  in OCAD 12 before running Phase 0. On this machine the local converter is in
+  `tools/mapper/` (it is ignored by Git; restore it from the local copy or install
+  Mapper again).
+- There is no need to copy `data/out`, because they are generated files and are ignored by git.
+- If you want to continue with Unity, the Unity project lives at the repository root; see
+  [Architecture](architecture.md#unity-integration-implemented).
 
 ## Bugeat Nord validation
 

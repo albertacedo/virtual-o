@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-09** (this machine resynced to the 1 m bundle; the visual check was already closed on 2026-12-05)_
+_Last updated: **2026-12-16** (Phase 0 handoff translated to English; stale visual-check notes fixed in index and roadmap)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -45,10 +45,11 @@ of every session and updated at the end — see
 
 ### Housekeeping
 
-- [ ] Translate the remaining Catalan sections of `docs/phase0-handoff.md` to English; it is the only page that still breaks the language rule.
+- [ ] None.
 
 ## Done
 
+- [x] Translated the remaining Catalan sections of `docs/phase0-handoff.md` to English (title, goal, decisions, Phase 0 overview, test map, `inspect.mjs`, planned architecture, bundle format, Terrain-O reuse, recommended next step, new-machine notes) and fixed the stale "visual walk-through pending" claim in `docs/index.md` and `docs/roadmap.md` to match the 2026-12-05 Play-test acceptance.
 - [x] Resynced this machine's checkout after `main` had moved six commits during the session: the local Can Camps bundle was still the 2026-12-02 build (affine, 5 m, pre-fragment-fix) and the visual check I had started from was already closed on 2026-12-05 with the 1 m raster. Discarded the unpushed local commit, rebuilt from the existing ICGC DTM and `can-camps-auto.json` on the current code, and verified: class grid 2,640 × 3,190 at 1 m, heightmap 528 × 638 at 5 m, bundle v2, 34,609 sliver and 2,995 speck cells reassigned, no vertical water run ≥ 30 m in the northern band, green batch `ImportAndVerify`.
 - [x] Filled the sub-metre gaps that OCAD leaves between adjacent area symbols: at 1 m they became lines and blobs of unclassified cells that the white-forest fallback painted near-white, so two forests that meet looked speckled. `rasterize-classes.mjs` now fills thin slivers (3 × 3 opening of the unclassified mask, majority vote in a 5 × 5 window) and small enclosed blobs (≤ 24 cells touching at least two classes) with the neighbouring class **before** the fallback; a blob inside a single class is kept as a real clearing. Can Camps: 34,609 sliver cells and 2,995 speck cells reassigned, runnable-forest components 5,359 → 768 with none smaller than five cells, white forest 880,447 → 842,843 cells, rasterise time 2.5 s → 3.9 s. Verified with 4× zoom renders of two junctions and the full map. `metadata.json` records the counts under `sliverFill`.
 - [x] Closed the visual verification of the cropped Can Camps world: the map reads well, the river sits in the valley and the boundary is reachable. The user accepted it and asked to leave the world edge for later; the temporary play-test speed is now x5 (`FirstPersonWalker.speedMultiplier`). The rebuilt 1 m bundle was re-imported and accepted in Play on 2026-12-05 ("ara bé"); the two captures are in `docs/assets/screenshots/`.

@@ -64,7 +64,7 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
 | Core | ✅ Resumable OCAD-to-bundle pipeline with automatic contour/stream alignment, terrain classes, white-forest mask, aligned drape and a bundle cropped to the map content |
 | Tests | ✅ Project checks pass |
 | Documentation | ✅ Current: architecture, glossary, roadmap and session notes have no placeholders |
-| Unity | ✅ Unity 6.3 (6000.3.26f1) + URP 17.3.0 importer; Can Camps terrain verified numerically, visual walk-through pending |
+| Unity | ✅ Unity 6.3 (6000.3.26f1) + URP 17.3.0 importer; Can Camps terrain verified numerically and in a Play test (1 m class raster), vector geometry import pending |
 | Release | ❌ Nothing tagged; `package.json` is at 0.1.0 |
 
 ## Stack
