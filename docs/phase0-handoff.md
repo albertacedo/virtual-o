@@ -379,8 +379,13 @@ A 5 m cell cannot hold a 3 m path: the line would step diagonally from cell to c
 its neighbours only at the corner and disappear into the forest at every bend. Two rules
 keep lines readable on the fine grid. Each line is burnt with its ISOM **stroke width** in
 metres (OCAD reports `lineWidth` 0 for every feature, so the rasteriser carries the table:
-3 m footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall), and every diagonal step is
-bridged with the two orthogonal cells so the line stays 4-connected. Polygons use a
+3 m footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall, 2 m fence), and every
+diagonal step is bridged with the two orthogonal cells so the line stays 4-connected.
+A ride (`Petite laie`) is mapped to runnable forest, not footpath, so it does not paint
+brown footpath rungs across a forested slope. Walls and fences are split into passable
+and impassable classes from their symbol descriptions (`passable_wall`, `passable_fence`,
+`impassable_wall`, `impassable_fence`) because the code numbering differs between maps.
+Polygons use a
 scanline even-odd fill and the white-forest closing uses a separable sliding-window
 morphology, so the 1 m sheet still rasterises in a few seconds. On Can Camps the footpath
 centreline drops from 397 "lost in terrain" gaps at 5 m to 2 at 1 m.
@@ -398,7 +403,7 @@ forest patch smaller than five cells; `metadata.json` records the counts under `
 
 The Can Camps legend resolves the white-area question: its `Bosc` entry is a white swatch,
 so blank cells inside the mapped area mean runnable forest, not unknown terrain. The
-rasteriser therefore adds `forest_runnable` (class ID 29, priority 5) as a fallback. It
+rasteriser therefore adds `forest_runnable` (class ID 29, priority 23) as a fallback. It
 rasterises every non-text, non-excluded object into a coverage mask, closes gaps up to 30 m
 (30 cells at 1 m), keeps the enclosed holes as the map footprint, and fills only
 unclassified cells inside it that the sliver fill left alone. The paper margin and the
@@ -430,6 +435,15 @@ features associated with the detached `Llegenda` panel were excluded, and the su
 non-text objects define the map content the bundle is cropped to. The anchor, estimated
 map-content bounds and exclusion counts are recorded in `metadata.json`. Maps without a
 recognizable external legend title are left unchanged by this rule.
+
+Cartouche panels are filtered geometrically, not by title: a large axis-aligned filled
+rectangle (at least 97 % of its bounding box) that wholly contains at least two text
+labels and two line features is treated as a title or control-description panel. Every
+feature wholly inside it is excluded and its cells are removed from the class raster and
+map footprint, so the blue panel on Bugeat Nord no longer becomes water. On Bugeat Nord
+this excluded 14 features (the blue rectangle, its border and rules, and seven credit
+labels) without touching the lake or the river. The panel bounds and counts are recorded
+under `excludedPanels` in `metadata.json`.
 
 ## One-command OCAD-to-bundle pipeline
 

@@ -1,6 +1,6 @@
 ---
 name: terrain-classification
-description: Use when changing OCAD terrain-symbol mapping, class rasterisation, class cell size or line strokes, overlap handling, map-grid-line filtering, or unclassified areas.
+description: Use when changing OCAD terrain-symbol mapping, class rasterisation, class cell size or line strokes, fence and wall passability, overlap handling, map-grid-line, legend or cartouche-panel filtering, or unclassified areas.
 ---
 
 # Terrain classification
@@ -14,9 +14,20 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
   records `classes.resolution`; version 1 had one grid for both and defaults to the DTM size.
   ADR 0007 explains why.
 - **Lines are burnt with their ISOM stroke width in metres** — 3 m footpath, 5 m road, 8 m
-  motorway, 2 m stream, 2.5 m wall, 4 m impassable cliff. OCAD reports `lineWidth` 0 for
+  motorway, 2 m stream, 2.5 m wall, 2 m fence, 4 m impassable cliff. OCAD reports `lineWidth` 0 for
   every feature, so the table lives in `mapCode(code, name, stroke)`. Without it a line is
   one cell wide and a walker loses it.
+- **Walls and fences are not a single blocked class.** Bugeat numbers them 519–524 and Can
+  Camps 520–525, so code `522` is a passable fence on one map and a high impassable wall on
+  the other. `wallFenceClassName` reads the symbol description: `infranchissable`/`Haut`/
+  `High` are impassable, the rest passable; `mur`/`wall` is a wall, `clôture`/`fence` is a
+  fence. Classes are `passable_wall`, `passable_fence`, `impassable_wall`,
+  `impassable_fence`; `TerrainClassRules` gives the passable ones a slow speed and blocks
+  the impassable ones. The legacy name `wall` stays blocked for old bundles.
+- **A ride (`Petite laie`, code 509) is runnable forest, not a footpath.** Mapping it to
+  `footpath` drew a ladder of brown rungs across steep forested slopes in the class drape,
+  which read as stepped/terraced terrain. `forest_runnable` has priority 23 so the ride can
+  cross slow forest, but the white-forest fallback still fills only unclassified cells.
 - **Diagonal steps are bridged** with the two orthogonal cells in `drawLine`, so a line is
   4-connected even at one cell wide. Check with a diagonal-only cell count, not by eye.
 - **Adjacent area symbols do not share an exact edge.** OCAD leaves a sub-metre gap, which
@@ -40,9 +51,17 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
 - An external legend is excluded only when a recognizable legend-title text lies outside the
   densest map-content footprint; nearby out-of-footprint features are then treated as map
   furniture, not terrain.
+- **A cartouche panel** (title, credits or control description) is excluded geometrically:
+  a filled axis-aligned rectangle (≥ 97 % of its bounding box) wholly containing at least
+  two text labels and two line features, plus every feature wholly inside it. This catches
+  blue panels even when they are drawn with the lake symbol (`301.4`) and have no legend
+  title. Its cells are zeroed out of the raster, coverage and map footprint, so the panel
+  never becomes water and never enters the content bounds. Bugeat Nord: 14 features excluded,
+  water dropped from 93,556 to 40,625 cells with the real river and lakes kept; metadata
+  records `excludedPanelFeatures`, `excludedPanels` and `panelMethod`.
 - **Can Camps white forest:** the legend labels a white swatch as `Bosc`, so blank cells
   inside the mapped area are runnable forest. The rasteriser fills them with
-  `forest_runnable` (class ID 29, priority 5) only after rasterising every non-text,
+  `forest_runnable` (class ID 29, priority 23) only after rasterising every non-text,
   non-excluded object, closing gaps with a 30 m radius (30 cells at 1 m) and keeping the
   enclosed holes as the map footprint. The paper margin and the detached legend connect to
   the raster border and stay unclassified. `--no-white-forest` disables the fill; inspect
@@ -50,8 +69,8 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
 - The same non-text, non-furniture objects define the **map content**: the rasteriser records
   their bounding box as `contentBounds` and `contentCells` (in class cells) in
   `metadata.json`, and `build-bundle.mjs` snaps it outward to the DTM grid, crops the
-  heightmap there and the class raster to the same metres. If the meridian or legend detector
-  is fooled, the crop is wrong too: check `manifest.mapContent` and the class preview.
+  heightmap there and the class raster to the same metres. If the meridian, legend or panel
+  detector is fooled, the crop is wrong too: check `manifest.mapContent` and the class preview.
 - **Verification that matters:** sample each footpath polyline every 0.5 m and count runs
   where the class underfoot is terrain. Can Camps went from 397 gaps (5 m) to 2 (1 m, both
   ~46 m). Count diagonal-only footpath cells: 0.64 % → 0.03 %. Count connected components of

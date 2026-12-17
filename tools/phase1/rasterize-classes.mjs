@@ -50,12 +50,14 @@ const classes = [
   { id: 21, name: 'building', priority: 80, color: '#6d5964' },
   { id: 22, name: 'settlement', priority: 55, color: '#b78d9a' },
   { id: 23, name: 'parking', priority: 58, color: '#a3a3a3' },
-  { id: 24, name: 'wall', priority: 52, color: '#705a4c' },
+  { id: 24, name: 'passable_wall', priority: 52, color: '#705a4c' },
   { id: 25, name: 'impassable_fence', priority: 54, color: '#563f38' },
   { id: 26, name: 'forbidden_area', priority: 84, color: '#d34242' },
   { id: 27, name: 'railway', priority: 66, color: '#3c5963' },
   { id: 28, name: 'paved_surface', priority: 60, color: '#777777' },
-  { id: 29, name: 'forest_runnable', priority: 5, color: '#f2f8ec' },
+  { id: 29, name: 'forest_runnable', priority: 23, color: '#f2f8ec' },
+  { id: 30, name: 'passable_fence', priority: 53, color: '#7b6354' },
+  { id: 31, name: 'impassable_wall', priority: 55, color: '#4a3530' },
 ]
 const byName = new Map(classes.map((item) => [item.name, item]))
 const byId = new Map(classes.map((item) => [item.id, item]))
@@ -88,10 +90,13 @@ for (const code of [503, 504]) mapCode(code, 'road', 5)
 for (const code of [505]) mapCode(code, 'vehicle_track', 4)
 for (const code of [506]) mapCode(code, 'footpath', 3)
 for (const code of [507, 508]) mapCode(code, 'footpath', 2.5)
-for (const code of [509]) mapCode(code, 'footpath', 3)
 mapCode(516, 'railway', 5)
-for (const code of [520, 521, 522, 523, 524]) mapCode(code, 'wall', 2.5)
-mapCode(525, 'impassable_fence', 2)
+// A ride (Petite laie) is a narrow runnable clearing, not a footpath. Mapping it to
+// footpath painted a ladder of brown rungs across steep forested slopes, which read as
+// terraced terrain in the class drape.
+mapCode(509, 'forest_runnable', 3)
+// Wall and fence codes differ between maps (Bugeat 519-524, Can Camps 520-525), so they
+// are resolved per feature from the symbol description; see wallFenceClassName below.
 for (const code of [527]) mapCode(code, 'building')
 mapCode(528, 'settlement')
 mapCode(607, 'forbidden_area')
@@ -126,6 +131,36 @@ let mappedFeatures = 0
 let unmappedFeatures = 0
 const meridianDetection = detectMeridians(localCollection.features, mapInfo.extent.metres.height, mapInfo.extent.metres.width)
 const legendDetection = detectLegendAreas(collection.features, mapInfo.extent.metres.height, mapInfo.extent.metres.width)
+const panelDetection = detectPanels(collection.features, mapInfo.extent.metres.height, mapInfo.extent.metres.width)
+const panelMask = new Uint8Array(width * height)
+for (const panel of panelDetection.panels) {
+  const minCol = Math.max(0, Math.floor((panel.bounds.minX - west) / resolution))
+  const maxCol = Math.min(width - 1, Math.floor((panel.bounds.maxX - west) / resolution))
+  const minRow = Math.max(0, Math.floor((north - panel.bounds.maxY) / resolution))
+  const maxRow = Math.min(height - 1, Math.floor((north - panel.bounds.minY) / resolution))
+  for (let row = minRow; row <= maxRow; row += 1) {
+    for (let col = minCol; col <= maxCol; col += 1) panelMask[row * width + col] = 1
+  }
+}
+const observedSymbolClasses = new Map()
+const observedLineWidths = new Map()
+const wallFenceDescriptions = new Map()
+
+function normalizeText(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+}
+
+// Passable walls/fences (stone wall, ruined wall, fence, ruined fence) and impassable
+// ones (high stone wall, high fence, "infranchissable") share the same code range with
+// different numbering across maps, so the symbol description decides the class.
+function wallFenceClassName(description) {
+  const text = normalizeText(description)
+  if (!/mur|wall|cloture|fence/.test(text)) return null
+  const isWall = /mur|wall/.test(text)
+  const impassable = /infranchissable|\bhigh\b/.test(text)
+  if (isWall) return impassable ? 'impassable_wall' : 'passable_wall'
+  return impassable ? 'impassable_fence' : 'passable_fence'
+}
 
 function lineParts(geometry) {
   if (geometry?.type === 'LineString') return [geometry.coordinates]
@@ -378,6 +413,112 @@ function detectLegendAreas(features, mapHeight, mapWidth) {
     }
   }
   return { featureIndices: excluded, excludedFeatures: excluded.size, anchors, coreBounds, radius }
+}
+
+// A map cartouche (title or control-description panel) is a large axis-aligned filled
+// rectangle that contains several text labels and internal rules/borders. Detect it
+// geometrically, independently of symbol code or colour, and exclude every feature
+// wholly inside it from the class raster and map footprint.
+function detectPanels(features, mapHeight, mapWidth) {
+  const boundsList = features.map((feature) => feature.geometry ? boundsOf(feature.geometry.coordinates) : null)
+  const textCenters = []
+  for (let featureIndex = 0; featureIndex < features.length; featureIndex += 1) {
+    if (features[featureIndex].properties?.kind !== 'text') continue
+    const bounds = boundsList[featureIndex]
+    if (!bounds || !Number.isFinite(bounds.minX)) continue
+    textCenters.push({
+      x: (bounds.minX + bounds.maxX) / 2,
+      y: (bounds.minY + bounds.maxY) / 2,
+    })
+  }
+
+  const ringArea = (ring) => {
+    let area = 0
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1]
+    }
+    return Math.abs(area) / 2
+  }
+
+  const panels = []
+  const excluded = new Set()
+  for (let featureIndex = 0; featureIndex < features.length; featureIndex += 1) {
+    const geometry = features[featureIndex].geometry
+    if (!geometry || (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon')) continue
+    const bounds = boundsList[featureIndex]
+    if (!bounds || !Number.isFinite(bounds.minX)) continue
+    const width = bounds.maxX - bounds.minX
+    const height = bounds.maxY - bounds.minY
+    if (width < Math.max(30, mapWidth * 0.02) || height < Math.max(20, mapHeight * 0.01)) continue
+
+    const outerRings = geometry.type === 'Polygon' ? [geometry.coordinates[0]] : geometry.coordinates.map((polygon) => polygon[0])
+    let rectangular = outerRings.length === 1
+    const tolerance = Math.min(width, height) * 0.02
+    for (const ring of outerRings) {
+      if (!Array.isArray(ring) || ring.length < 4) { rectangular = false; break }
+      const area = ringArea(ring)
+      if (area / (width * height) < 0.97) { rectangular = false; break }
+      for (let i = 0; i < ring.length; i += 1) {
+        const [x, y] = ring[i]
+        const [nextX, nextY] = ring[(i + 1) % ring.length]
+        const nearMinX = Math.abs(x - bounds.minX) <= tolerance
+        const nearMaxX = Math.abs(x - bounds.maxX) <= tolerance
+        const nearMinY = Math.abs(y - bounds.minY) <= tolerance
+        const nearMaxY = Math.abs(y - bounds.maxY) <= tolerance
+        if (!(nearMinX || nearMaxX || nearMinY || nearMaxY)) { rectangular = false; break }
+        if (Math.abs(nextX - x) > tolerance && Math.abs(nextY - y) > tolerance) { rectangular = false; break }
+      }
+      if (!rectangular) break
+    }
+    if (!rectangular) continue
+
+    const pad = Math.max(2, Math.min(width, height) * 0.02)
+    const inner = {
+      minX: bounds.minX - pad, maxX: bounds.maxX + pad,
+      minY: bounds.minY - pad, maxY: bounds.maxY + pad,
+    }
+    const textsInside = textCenters.filter((point) =>
+      point.x >= inner.minX && point.x <= inner.maxX && point.y >= inner.minY && point.y <= inner.maxY).length
+    if (textsInside < 2) continue
+    const contained = []
+    let lineFeaturesInside = 0
+    for (let otherIndex = 0; otherIndex < features.length; otherIndex += 1) {
+      const other = boundsList[otherIndex]
+      if (!other || !Number.isFinite(other.minX)) continue
+      if (other.minX < inner.minX || other.maxX > inner.maxX || other.minY < inner.minY || other.maxY > inner.maxY) continue
+      contained.push(otherIndex)
+      if (features[otherIndex].properties?.kind === 'line') lineFeaturesInside += 1
+    }
+    if (lineFeaturesInside < 2) continue
+    let panelBounds = { ...bounds }
+    for (const otherIndex of contained) {
+      const other = boundsList[otherIndex]
+      panelBounds = {
+        minX: Math.min(panelBounds.minX, other.minX),
+        maxX: Math.max(panelBounds.maxX, other.maxX),
+        minY: Math.min(panelBounds.minY, other.minY),
+        maxY: Math.max(panelBounds.maxY, other.maxY),
+      }
+      excluded.add(otherIndex)
+    }
+    excluded.add(featureIndex)
+    panels.push({
+      polygonIndex: featureIndex,
+      polygonBounds: bounds,
+      bounds: panelBounds,
+      width,
+      height,
+      textCount: textsInside,
+      lineCount: lineFeaturesInside,
+      excludedFeatures: contained.length,
+    })
+  }
+  return {
+    featureIndices: excluded,
+    panels,
+    excludedFeatures: excluded.size,
+    method: 'exclude large axis-aligned filled rectangle polygons (>=97% of their bounding box) that contain at least two text labels and two line features wholly inside the rectangle, plus every feature wholly inside them; independent of symbol code, colour or description',
+  }
 }
 
 function pixelIndex(x, y) {
@@ -737,13 +878,28 @@ function buildMapArea(mask, w, h, cellSize) {
 
 for (let featureIndex = 0; featureIndex < collection.features.length; featureIndex += 1) {
   const feature = collection.features[featureIndex]
-  if (meridianDetection.featureIndices.has(featureIndex) || legendDetection.featureIndices.has(featureIndex)) continue
+  if (meridianDetection.featureIndices.has(featureIndex) ||
+      legendDetection.featureIndices.has(featureIndex) ||
+      panelDetection.featureIndices.has(featureIndex)) continue
   if (feature.properties?.kind !== 'text') {
     rasterizeGeometry(feature.geometry, markCoverage)
     includeContent(boundsOf(feature.geometry?.coordinates))
   }
   const code = Number(feature.properties?.code)
   const sub = String(feature.properties?.sub ?? '0')
+  const description = feature.properties?.description ?? ''
+  const wallFence = code >= 519 && code <= 525 ? wallFenceClassName(description) : null
+  if (wallFence) {
+    wallFenceDescriptions.set(String(description), wallFence)
+    const stroke = wallFence.endsWith('wall') ? 2.5 : 2
+    const klass = byName.get(wallFence)
+    if (!klass) throw new Error(`missing class ${wallFence}`)
+    mappedFeatures += 1
+    observedSymbolClasses.set(code, new Set([...(observedSymbolClasses.get(code) ?? []), wallFence]))
+    observedLineWidths.set(code, stroke)
+    rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass, stroke))
+    continue
+  }
   const entry = symbolSubclasses.get(`${code}.${sub}`) ?? symbolClasses.get(code)
   const klass = entry ? byName.get(entry.name) : null
   if (!klass) {
@@ -751,8 +907,19 @@ for (let featureIndex = 0; featureIndex < collection.features.length; featureInd
     continue
   }
   mappedFeatures += 1
+  observedSymbolClasses.set(code, new Set([...(observedSymbolClasses.get(code) ?? []), entry.name]))
+  if (entry.stroke) observedLineWidths.set(code, entry.stroke)
   const stroke = entry.stroke ?? 0
   rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass, stroke))
+}
+
+// Cartouche panels are map furniture printed over the sheet: their cells are never
+// terrain, not even from real map objects that pass under the panel.
+for (let index = 0; index < panelMask.length; index += 1) {
+  if (!panelMask[index]) continue
+  pixels[index] = 0
+  priorities[index] = 0
+  coverage[index] = 0
 }
 
 const whiteForest = byName.get('forest_runnable')
@@ -765,6 +932,9 @@ let sliverCells = 0
 let speckCells = 0
 if (fillWhiteForest) {
   boundary = buildMapArea(coverage, width, height, resolution)
+  for (let index = 0; index < panelMask.length; index += 1) {
+    if (panelMask[index]) boundary.area[index] = 0
+  }
   sliverCells = fillSlivers(pixels, priorities, boundary.area, width, height, sliverRadius, sliverVoteRadius, byId)
   speckCells = fillSmallComponents(pixels, priorities, boundary.area, width, height, sliverMaxCells, byId)
   for (let index = 0; index < pixels.length; index += 1) {
@@ -781,18 +951,27 @@ touchedClasses[0] = pixels.length - touchedClasses.reduce((sum, count) => sum + 
 await fs.mkdir(outputDir, { recursive: true })
 await fs.writeFile(path.join(outputDir, 'classes.bin'), pixels)
 if (boundary) await fs.writeFile(path.join(outputDir, 'map-area.bin'), boundary.area)
+const symbolMappingEntries = new Map([...symbolClasses].map(([code, entry]) => [Number(code), entry.name]))
+for (const [code, names] of observedSymbolClasses) {
+  symbolMappingEntries.set(Number(code), [...names].sort().join('|'))
+}
+const lineWidthEntries = new Map([...symbolClasses].filter(([, entry]) => entry.stroke).map(([code, entry]) => [Number(code), entry.stroke]))
+for (const [code, stroke] of observedLineWidths) lineWidthEntries.set(Number(code), stroke)
+const sortedObject = (map) => Object.fromEntries([...map].sort(([a], [b]) => Number(a) - Number(b)).map(([key, value]) => [key, value]))
 const legend = {
   formatVersion: 1,
   encoding: 'unsigned 8-bit class ID; row-major; rows north to south',
-  rasterization: 'polygon scanline fill; lines sampled at less than half-cell intervals, burnt with their stroke width and bridged at diagonal steps so they stay 4-connected; points assigned to containing cell; repeated map meridians excluded; thin unclassified slivers inside the map footprint filled with the neighbouring class; remaining white map areas filled as forest_runnable',
+  rasterization: 'polygon scanline fill; lines sampled at less than half-cell intervals, burnt with their stroke width and bridged at diagonal steps so they stay 4-connected; points assigned to containing cell; repeated map meridians and cartouche panels excluded; thin unclassified slivers inside the map footprint filled with the neighbouring class; remaining white map areas filled as forest_runnable',
   defaultClass: 0,
   overlapRule: 'higher class priority wins; equal priority uses the later OCAD feature',
   excludedMapGridLines: meridianDetection.method,
   excludedLegendAreas: 'exclude features outside the densest map-content region when they are spatially associated with an explicit legend title (e.g. Legend, Legenda, Llegenda, Légende, Leyenda)',
+  excludedCartouchePanels: panelDetection.method,
   classes: classes.map((item) => ({ ...item, cells: touchedClasses[item.id] })),
-  symbolMapping: Object.fromEntries([...symbolClasses].sort(([a], [b]) => a - b).map(([code, entry]) => [code, entry.name])),
-  lineWidths: Object.fromEntries([...symbolClasses].filter(([, entry]) => entry.stroke).sort(([a], [b]) => a - b).map(([code, entry]) => [code, entry.stroke])),
+  symbolMapping: sortedObject(symbolMappingEntries),
+  lineWidths: sortedObject(lineWidthEntries),
   symbolSubclasses: Object.fromEntries([...symbolSubclasses].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([key, entry]) => [key, entry.name])),
+  symbolDescriptions: Object.fromEntries([...wallFenceDescriptions].sort(([a], [b]) => a.localeCompare(b))),
 }
 const metadata = {
   source: path.basename(mapDir),
@@ -816,9 +995,12 @@ const metadata = {
   legendAnchors: legendDetection.anchors,
   mapContentBounds: legendDetection.coreBounds,
   legendAssociationRadius: legendDetection.radius,
+  excludedPanelFeatures: panelDetection.excludedFeatures,
+  excludedPanels: panelDetection.panels,
+  panelMethod: panelDetection.method,
   contentBounds: Number.isFinite(contentBounds.west) ? contentBounds : null,
   contentCells: Number.isFinite(contentBounds.west) ? contentCellsOf(contentBounds) : null,
-  contentMethod: 'bounding box of every non-text map object except the detected meridian grid lines and the detached legend',
+  contentMethod: 'bounding box of every non-text map object except the detected meridian grid lines, the detached legend and the cartouche panels',
   classifiedCells: touchedClasses.reduce((sum, count, id) => sum + (id ? count : 0), 0),
   unclassifiedCells: touchedClasses[0],
   totalCells: width * height,

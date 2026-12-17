@@ -44,7 +44,7 @@ documented in [Phase 0 handoff](phase0-handoff.md).
 | `tools/phase1/download-kartverket-dtm.mjs` | Requests one 1 km Kartverket WCS tile. |
 | `tools/phase1/prepare-dtm.mjs` | Parses tiled LZW and uncompressed strip GeoTIFF, and ArcGrid, into `heightmap.bin`, `heightmap.pgm` and `metadata.json`. |
 | `tools/phase1/align-to-dtm.mjs` | Fits a similarity transform (translation, uniform scale, rotation) by minimising the DTM elevation spread along contours and maximising the stream bank depth; writes a georeferencing config, a Markdown report and an optional comparison PNG. |
-| `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table, the ISOM stroke widths and the geometric filters (meridian grid, detached legend, white-forest footprint); rasterises on its own class grid (`--cell-size`, default 1 m), writes `classes.bin`, `legend.json`, `metadata.json` and `map-area.bin`. |
+| `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table, the ISOM stroke widths and the geometric filters (meridian grid, detached legend, cartouche panels, white-forest footprint); rasterises on its own class grid (`--cell-size`, default 1 m), writes `classes.bin`, `legend.json`, `metadata.json` and `map-area.bin`. |
 | `tools/phase1/build-bundle.mjs` | Validates CRS compatibility, grid alignment and DTM coverage, crops the heightmap (DTM grid), the class raster (class grid) and the vectors to the map content recorded by the rasteriser, then assembles `map.bundle` and its `manifest.json`. |
 | `tools/phase1/build-map.mjs` | Orchestrates the stages, resolves the placement method, runs the automatic alignment when requested or when a location hint is used, enforces the resume and reuse rules, and stops with an explanation when human input is missing. |
 
@@ -90,8 +90,18 @@ default 1 m, `manifest.classes.resolution`), because a 5 m cell cannot hold a 3 
 line steps diagonally from cell to cell and a walker drops out of it at every bend. Both
 grids share the same extent and origin, and the class cell size must divide the DTM cell
 size, so the crop is exact in both. Lines are burnt with their ISOM stroke width (3 m
-footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall) and diagonal steps are bridged so
-a line is 4-connected. Adjacent area symbols do not share an exact edge — OCAD leaves a
+footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall, 2 m fence) and diagonal steps
+are bridged so a line is 4-connected. Walls and fences are split into passable and
+impassable classes (`passable_wall`, `passable_fence`, `impassable_wall`,
+`impassable_fence`) because the same code range numbers them differently between maps;
+the symbol description decides (`Mur de pierre`, `Clôture`, `Stone wall`, `Fence`,
+`détruite`, `en ruine` are passable; `infranchissable`, `Haut`, `High` are impassable).
+A ride (`Petite laie`) is runnable forest rather than a footpath, so it does not draw
+footpath rungs across a slope. A filled axis-aligned rectangle that contains several text
+labels and internal lines is identified geometrically as a **cartouche panel** and every
+feature wholly inside it is excluded from the class raster and map footprint, so a blue
+title or control-description panel never becomes water. Adjacent area symbols do not
+share an exact edge — OCAD leaves a
 sub-metre gap — so the rasteriser fills thin unclassified slivers with the neighbouring
 class before the white-forest fallback: at 1 m that gap would otherwise become a white line
 or speck between two forests. See

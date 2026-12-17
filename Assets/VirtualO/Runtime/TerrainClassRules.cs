@@ -50,8 +50,12 @@ namespace VirtualO
             { "building", new TerrainRule(0f, true) },
             { "settlement", new TerrainRule(5.0f, false) },
             { "parking", new TerrainRule(6.0f, false) },
-            { "wall", new TerrainRule(0f, true) },
+            { "passable_wall", new TerrainRule(1.0f, false) },
+            { "passable_fence", new TerrainRule(1.5f, false) },
             { "impassable_fence", new TerrainRule(0f, true) },
+            { "impassable_wall", new TerrainRule(0f, true) },
+            // Legacy bundles called every wall and fence "wall" and blocked it.
+            { "wall", new TerrainRule(0f, true) },
             { "forbidden_area", new TerrainRule(0f, true) },
             { "railway", new TerrainRule(0f, true) },
             { "paved_surface", new TerrainRule(6.0f, false) },
