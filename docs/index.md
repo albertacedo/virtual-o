@@ -7,13 +7,13 @@ downloads a real terrain model, classifies the map symbols into terrain classes 
 world. Phase 0, Phase 1 and the Unity importer are implemented.
 
 !!! info "Status"
-    Working as of **2026-12-05**: a resumable command builds terrain bundles from supported
+    Working as of **2026-12-17**: a resumable command builds terrain bundles from supported
     OCAD maps, places them automatically by fitting their contours and streams to the DTM,
     crops the result to the map content so the legend and the empty paper margin are not part
-    of the world, and the Unity 6.3/URP importer turns the Can Camps bundle into a playable
-    terrain with terrain-driven movement. Terrain classes are rasterised at 1 m with real line
-    widths, so paths and streams stay continuous and walkable. Everything else is tracked in
-    [Status](status.md).
+    of the world, and the Unity 6.3/URP importer turns the Can Camps and Bugeat Nord bundles
+    into playable terrain with terrain-driven movement. Terrain classes are rasterised at 1 m
+    with real line widths, so paths and streams stay continuous and walkable. Everything else
+    is tracked in [Status](status.md).
 
 ## What it does
 
@@ -25,7 +25,7 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
    the CRS (ICGC, IGN or Kartverket) and downloads the DTM for the extent.
 3. Prepares a Float32 heightmap, rasterises the map symbols into one terrain class per class
    cell (1 m, finer than the DTM) with real line widths, and filters meridian lines, detached
-   legends and the white forest around them.
+   legends, cartouche panels and the white forest around them.
 4. Builds a validated `map.bundle` with a manifest, heightmap, vectors, drape, class raster
    and legend, cropped to the map content so the legend, the grid lines and the empty paper
    margin are not playable world.
@@ -64,7 +64,7 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
 | Core | ✅ Resumable OCAD-to-bundle pipeline with automatic contour/stream alignment, terrain classes, white-forest mask, aligned drape and a bundle cropped to the map content |
 | Tests | ✅ Project checks pass |
 | Documentation | ✅ Current: architecture, glossary, roadmap and session notes have no placeholders |
-| Unity | ✅ Unity 6.3 (6000.3.26f1) + URP 17.3.0 importer; Can Camps terrain verified numerically and in a Play test (1 m class raster), vector geometry import pending |
+| Unity | ✅ Unity 6.3 (6000.3.26f1) + URP 17.3.0 importer; Can Camps and Bugeat Nord terrains verified numerically and in Play tests (1 m class raster), vector geometry import pending |
 | Release | ❌ Nothing tagged; `package.json` is at 0.1.0 |
 
 ## Stack

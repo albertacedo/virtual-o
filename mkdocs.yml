@@ -89,4 +89,5 @@ nav:
       - "2026-12-04 · Automatic alignment and meridian-fragment removal": sessions/2026-12-04-automatic-alignment-and-meridian-fragments.md
       - "2026-12-05 · Class raster at 1 m and sliver fill": sessions/2026-12-05-class-raster-1m-and-sliver-fill.md
       - "2026-12-09 · Resync the checkout and rebuild the 1 m bundle": sessions/2026-12-09-resync-and-rebuild-the-1m-bundle.md
+      - "2026-12-17 · Bugeat Nord alignment and terrain-class fixes": sessions/2026-12-17-bugeat-alignment-and-class-fixes.md
   - Archive: archive/index.md
