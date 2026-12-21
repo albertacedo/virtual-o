@@ -10,7 +10,7 @@ of every session and updated at the end — see
 
 ### Next up
 
-- [ ] Visually check the new vector geometry in Unity Play mode on Bugeat Nord and Can Camps (roads, paths, streams, walls, fences, buildings, water); it is verified numerically and with batch-rendered previews, not yet accepted in a Play test.
+- [ ] Visually check the new vector geometry in Unity Play mode on Bugeat Nord and Can Camps (roads, paths, streams, walls, fences, buildings, water); after the preview-driven cleanup it is verified numerically and with batch-rendered previews, not yet accepted in a Play test.
 - [ ] Extend DTM acquisition to additional countries and terrain-data providers beyond Catalonia and France.
 - [ ] Generalise terrain-data selection so the map CRS/location selects the appropriate country provider instead of assuming ICGC/Catalonia.
 
