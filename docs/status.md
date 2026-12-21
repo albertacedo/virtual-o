@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-17** (Three Bugeat Nord play-test defects fixed: cartouche panel, ride stripes, passable walls and fences)_
+_Last updated: **2026-12-21** (Vector geometry imported in Unity: roads, paths, streams, walls, fences, buildings and water)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -10,6 +10,7 @@ of every session and updated at the end — see
 
 ### Next up
 
+- [ ] Visually check the new vector geometry in Unity Play mode on Bugeat Nord and Can Camps (roads, paths, streams, walls, fences, buildings, water); it is verified numerically and with batch-rendered previews, not yet accepted in a Play test.
 - [ ] Extend DTM acquisition to additional countries and terrain-data providers beyond Catalonia and France.
 - [ ] Generalise terrain-data selection so the map CRS/location selects the appropriate country provider instead of assuming ICGC/Catalonia.
 
@@ -19,6 +20,8 @@ of every session and updated at the end — see
 
 ### Later
 
+- [ ] Decide and implement collision/gameplay rules for vector geometry (buildings, walls, fences, water); the layers are visual-only today, so blocking and speed still come from `TerrainClassRules`.
+- [ ] Extend vector geometry beyond the first pass: trees, cliffs/rocks and point symbols, rides (`509`), shoreline lines (`301.1`/`309.1`), marsh fills (`310`/`311`) and polygon holes (pond islands, building courtyards).
 - [ ] Tune the terrain-class movement speeds: in the Play test the forest feels faster than the path, because `TerrainClassRules` still carries provisional values. Decide the final table before moving the rules into bundle data.
 - [ ] If the Play test still shows a visible offset with the automatic transform, inspect the
   ICGC tile alignment and the contour/stream filters before changing the method; the
@@ -48,6 +51,7 @@ of every session and updated at the end — see
 
 ## Done
 
+- [x] Imported the first vector geometry in Unity. **Pipeline:** `rasterize-classes.mjs` resolves codes 526–530 per feature from the symbol description (`building`/`settlement`/`parking`; Borera courts and ruin lines stay unmapped), records `structureDescriptions` in `legend.json` and writes `excludedFeatureIds` to `metadata.json`; `build-bundle.mjs` drops those furniture features (Bugeat 14 panels, Can Camps 120 meridians/legend) from `vectors/objects.geojson`. Rebuilt both `classes/` and `map.bundle/`. **Unity:** `MapBundle.VectorsFile`, `VectorMap` (MiniJson GeoJSON into local metres), `VectorGeometry` summary component and `VectorGeometryBuilder` (style table in Unity code; terrain-following ribbons for roads, tracks, paths, railways and streams; slabs for walls, fences and ruins; extruded buildings with flat roofs; flat water areas) are wired into `BundleImporter.CreateScene`. Winding is clockwise for Unity front faces, `UpwardTriangle` repairs folded ribbon bends, and `Compact` drops unused vertices. `ProjectSetup.VerifyScene` now opens the scene belonging to the bundle (`BundleImporter.ScenePathFor`) and checks every vector layer's mesh, material, bounds, upward surfaces and vertical faces. Batch `ImportAndVerify` green on Bugeat Nord (117/2,347 features, 11 layers, 65,676 vertices) and Can Camps (1,653/8,013 features, 16 layers, 655,536 vertices); batch-rendered previews inspected. Geometry is visual only; trees, cliffs/rocks, point symbols, rides, shoreline lines, marsh fills and polygon holes remain pending. Docs and the `terrain-classification` skill updated; new `vector-geometry` skill added.
 - [x] Fixed three Bugeat Nord play-test defects. **Blue control-description panel became water:** `detectPanels` in `rasterize-classes.mjs` now finds a filled axis-aligned rectangle (>=97% of its bbox) containing at least two text labels and two line features, excludes every feature wholly inside it and zeroes its cells from raster, coverage and map footprint; Bugeat excludes 14 panel features and water drops from 93,556 to 40,625 cells with the real river and lakes intact. **Lower slope looked stair-stepped:** the parallel `509 Petite laie` (ride) lines had been mapped to 3 m footpath rungs; rides now map to `forest_runnable` (priority 23) so no brown ladder stripes appear on steep forested slopes. **Passable fences and walls blocked:** codes 519-525 use different numbering on Bugeat and Can Camps, so `wallFenceClassName` resolves `passable_wall`, `passable_fence`, `impassable_wall` and `impassable_fence` from the symbol description (`infranchissable`/`Haut`/`High` blocked; others passable); `TerrainClassRules` gives passable wall 1.0 m/s and passable fence 1.5 m/s while impassable variants stay blocked. Rebuilt Bugeat classes and `map.bundle` (`1700 x 1510` at 1 m, same content crop), checked the class preview (panel unclassified, ladder stripes gone, fence cells classified) and re-imported/verified the Unity scene in batch (green); accepted by the user in a Play test on 2026-12-17. Can Camps raster checked in a scratch directory: 0 panels, 19 meridian and 101 legend features excluded, all four wall/fence classes populated. Docs and `terrain-classification` skill updated.
 - [x] Validated the automatic contour/stream alignment on a second map: **Bugeat Nord** (`Bugeat Nord-converted.ocd`, EPSG:27572, IGN RGE ALTI 5 m DTM padded by 250 m) via `build-map --crs-override data/georeferencing/bugeat-nord-crs.json --auto-align`. 90 contour parts / 34.2 km and 17 stream parts / 3.6 km; contour flatness 1.375 → **1.247 m** (median 1.069 → 0.981, p90 2.022 → 1.712), stream valley 0.229 → **0.245 m**, scale 0.996821, rotation −0.0215°, translation 1.1 m west, coverage `mapFits: true` with no warnings. Bundle v2 cropped to 1,700 × 1,510 m (heightmap 340 × 302 at 5 m, class raster 1,700 × 1,510 at 1 m, all 2,364 vectors kept); class preview inspected. Report and overlay saved in `data/out/bugeat-auto/`; overlay copied to `docs/assets/screenshots/2026-12-16-bugeat-auto-alignment.png`. Documented in [Georeferencing](georeferencing.md#bugeat-nord-result) and the `automatic-alignment` skill.
 - [x] Translated the remaining Catalan sections of `docs/phase0-handoff.md` to English (title, goal, decisions, Phase 0 overview, test map, `inspect.mjs`, planned architecture, bundle format, Terrain-O reuse, recommended next step, new-machine notes) and fixed the stale "visual walk-through pending" claim in `docs/index.md` and `docs/roadmap.md` to match the 2026-12-05 Play-test acceptance.

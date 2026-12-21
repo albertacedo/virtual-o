@@ -44,8 +44,8 @@ documented in [Phase 0 handoff](phase0-handoff.md).
 | `tools/phase1/download-kartverket-dtm.mjs` | Requests one 1 km Kartverket WCS tile. |
 | `tools/phase1/prepare-dtm.mjs` | Parses tiled LZW and uncompressed strip GeoTIFF, and ArcGrid, into `heightmap.bin`, `heightmap.pgm` and `metadata.json`. |
 | `tools/phase1/align-to-dtm.mjs` | Fits a similarity transform (translation, uniform scale, rotation) by minimising the DTM elevation spread along contours and maximising the stream bank depth; writes a georeferencing config, a Markdown report and an optional comparison PNG. |
-| `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table, the ISOM stroke widths and the geometric filters (meridian grid, detached legend, cartouche panels, white-forest footprint); rasterises on its own class grid (`--cell-size`, default 1 m), writes `classes.bin`, `legend.json`, `metadata.json` and `map-area.bin`. |
-| `tools/phase1/build-bundle.mjs` | Validates CRS compatibility, grid alignment and DTM coverage, crops the heightmap (DTM grid), the class raster (class grid) and the vectors to the map content recorded by the rasteriser, then assembles `map.bundle` and its `manifest.json`. |
+| `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table, the ISOM stroke widths and the geometric filters (meridian grid, detached legend, cartouche panels, white-forest footprint); resolves wall/fence and building/settlement/parking codes from the symbol description; rasterises on its own class grid (`--cell-size`, default 1 m), writes `classes.bin`, `legend.json`, `metadata.json` (including `excludedFeatureIds`) and `map-area.bin`. |
+| `tools/phase1/build-bundle.mjs` | Validates CRS compatibility, grid alignment and DTM coverage, crops the heightmap (DTM grid), the class raster (class grid) and the vectors to the map content recorded by the rasteriser, drops the excluded map-furniture features from the vectors, then assembles `map.bundle` and its `manifest.json`. |
 | `tools/phase1/build-map.mjs` | Orchestrates the stages, resolves the placement method, runs the automatic alignment when requested or when a location hint is used, enforces the resume and reuse rules, and stops with an explanation when human input is missing. |
 
 ## Data
@@ -68,7 +68,7 @@ map.bundle/
   manifest.json            version, source hash, CRS, map-content origin and extent
   height/heightmap.bin     Float32, row-major, rows north to south (DTM grid)
   height/metadata.json     grid, resolution, origin, CRS, elevation range
-  vectors/objects.geojson  OCAD objects that intersect the map content, projected metres
+  vectors/objects.geojson  OCAD objects that intersect the map content, map furniture removed, projected metres
   drape/map.png            full-sheet rendering, cropped to the object bounds
   terrain/classes.bin      unsigned 8-bit class ID per class cell
   terrain/legend.json      class names, colours, symbol mapping, strokes, priorities, counts
@@ -96,12 +96,18 @@ impassable classes (`passable_wall`, `passable_fence`, `impassable_wall`,
 `impassable_fence`) because the same code range numbers them differently between maps;
 the symbol description decides (`Mur de pierre`, `Clôture`, `Stone wall`, `Fence`,
 `détruite`, `en ruine` are passable; `infranchissable`, `Haut`, `High` are impassable).
-A ride (`Petite laie`) is runnable forest rather than a footpath, so it does not draw
-footpath rungs across a slope. A filled axis-aligned rectangle that contains several text
-labels and internal lines is identified geometrically as a **cartouche panel** and every
-feature wholly inside it is excluded from the class raster and map footprint, so a blue
-title or control-description panel never becomes water. Adjacent area symbols do not
-share an exact edge — OCAD leaves a
+Building, settlement and parking codes (`526–530`) also number differently between maps,
+so the rasteriser resolves them from the symbol description (`Bâtiment`/`Building` →
+`building`, `Zone d'habitat`/`Settlement` → `settlement`, `Parking` → `parking`) and leaves
+ambiguous features such as Borera courts or ruin lines unmapped. A ride (`Petite laie`) is
+runnable forest rather than a footpath, so it does not draw footpath rungs across a slope.
+A filled axis-aligned rectangle that contains several text labels and internal lines is
+identified geometrically as a **cartouche panel** and every feature wholly inside it is
+excluded from the class raster and map footprint, so a blue title or control-description
+panel never becomes water. The ids of the excluded meridian, legend and panel features are
+written to `classes/metadata.json` as `excludedFeatureIds`, and `build-bundle.mjs` removes
+those features from `vectors/objects.geojson` too, so furniture never turns into a road,
+wall or lake mesh in Unity. Adjacent area symbols do not share an exact edge — OCAD leaves a
 sub-metre gap — so the rasteriser fills thin unclassified slivers with the neighbouring
 class before the white-forest fallback: at 1 m that gap would otherwise become a white line
 or speck between two forests. See
@@ -166,6 +172,19 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    class raster and vectors are cropped to the map content. The R8 `classes` texture is
    sampled by `BundleWorld` for gameplay lookups at the same 1 m cells; movement speed and
    blocking come from `TerrainClassRules`, never from ground colours.
+4. **Vector geometry** is built from `vectors/objects.geojson` by `VectorMap` (reads
+   MiniJson GeoJSON into local metres) and `VectorGeometryBuilder` (style table and
+   meshing). A `Vectors` object with a `VectorGeometry` summary holds one mesh and
+   URP/Lit material per non-empty layer under the generated map folder. The style table
+   lives in the Unity importer, so the bundle format is unchanged. Layers are
+   terrain-following ribbons for roads, paths, vehicle tracks, railways and streams; flat
+   polygons for water areas; extruded slabs for walls, fences and ruins; and extruded
+   buildings with flat roofs. Geometry is **visual only** (no colliders): blocking and
+   speed still come from the class raster. Trees, cliffs and point symbols, rides (`509`),
+   shoreline lines (`301.1`/`309.1`) and marsh fills (`310`/`311`) are not meshed yet, and
+   polygon holes (pond islands, building courtyards) are not cut out yet. Bugeat Nord draws
+   117 of 2,347 features in 11 layers (65,676 vertices); Can Camps draws 1,653 of 8,013
+   features in 16 layers (655,536 vertices).
 5. The player is a `CharacterController` whose speed and passability depend on the class
    under the player; the spawn picks a classified, walkable cell (runnable forest today).
 
@@ -173,11 +192,17 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
 the map's south-west corner, when resampled heights differ from the bundle at sample points
 (which catches a north-south flip), when the terrain material is not the URP terrain shader,
 when the player is outside the terrain, or when a ray down from the player does not hit the
-`TerrainCollider`. Run it with `ProjectSetup.ImportAndVerify` and `VIRTUALO_BUNDLE` set.
+`TerrainCollider`. It opens the generated scene belonging to the bundle (not simply the
+first generated scene, so Bugeat and Can Camps can coexist) and, when the bundle has
+vectors, checks every vector layer: matching mesh and summary, URP/Lit material, bounds
+inside the map, upward-facing surfaces on roads, paths, streams, water and roofs, and
+vertical faces on walls, fences and buildings. Run it with
+`ProjectSetup.ImportAndVerify` and `VIRTUALO_BUNDLE` set.
 
-Runtime code lives in `Assets/VirtualO/Runtime/` (`MiniJson`, `MapBundle`, `TerrainClassRules`,
-`BundleWorld`, `FirstPersonWalker`); Editor code in `Assets/VirtualO/Editor/` (`BundleImporter`,
-`ProjectSetup`, `UrpSetup`). The walker reads the keyboard and mouse through the **Input System
+Runtime code lives in `Assets/VirtualO/Runtime/` (`MiniJson`, `MapBundle`, `VectorMap`,
+`VectorGeometry`, `TerrainClassRules`, `BundleWorld`, `FirstPersonWalker`); Editor code in
+`Assets/VirtualO/Editor/` (`BundleImporter`, `VectorGeometryBuilder`, `ProjectSetup`,
+`UrpSetup`). The walker reads the keyboard and mouse through the **Input System
 package** (`com.unity.inputsystem`, `activeInputHandler: 1`, no legacy Input Manager): WASD or
 arrows to move, mouse to look, Space to jump and Esc to release the cursor.
 `ProjectSetup.UseInputSystem` installs the package and switches the backend on a new machine.
@@ -186,8 +211,9 @@ The bundle contract is recorded as
 placement as [ADR 0003](decisions/0003-unity-project-at-the-repository-root-with-urp.md).
 
 Still open: Unity Terrain versus a custom mesh with chunks and LOD, chunking/LOD, tree
-generation, importing `vectors/objects.geojson` as real geometry, and moving the movement
-rules into versioned bundle data. Each needs an ADR before it closes a door.
+generation, the remaining vector categories (trees, cliffs and rocks, point symbols),
+collision and gameplay rules for vector geometry, cutting polygon holes, and moving the
+movement rules into versioned bundle data. Each needs an ADR before it closes a door.
 
 ## Extension points
 
@@ -197,6 +223,7 @@ rules into versioned bundle data. Each needs an ADR before it closes a door.
 | A map symbol or a class | The class and symbol tables in `rasterize-classes.mjs`; `legend.json` is generated. |
 | A bundle layer | `build-bundle.mjs`, `manifest.json` and the bundle version. |
 | A validation rule | `build-bundle.mjs` for cross-stage checks, or the producing stage's `metadata.json`. |
+| A vector symbol or its style | `Classify`/`Specs` in `Assets/VirtualO/Editor/VectorGeometryBuilder.cs`; `VectorMap.cs` for new geometry types. |
 | A Unity importer feature | `Assets/VirtualO/Editor/BundleImporter.cs` and, if it needs new bundle data, `build-bundle.mjs` plus the bundle version. |
 
 ## Constraints

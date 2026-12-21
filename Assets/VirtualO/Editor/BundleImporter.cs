@@ -201,6 +201,9 @@ namespace VirtualO.EditorTools
             if (collider == null) collider = terrainObject.AddComponent<TerrainCollider>();
             collider.terrainData = data;
 
+            var vectors = VectorGeometryBuilder.Build(bundle, folder, terrain);
+            vectors.transform.SetParent(root, false);
+
             var worldObject = new GameObject("World");
             worldObject.transform.SetParent(root, false);
             var world = worldObject.AddComponent<BundleWorld>();
@@ -341,6 +344,13 @@ namespace VirtualO.EditorTools
             if (AssetDatabase.IsValidFolder(folder)) AssetDatabase.DeleteAsset(folder);
             AssetDatabase.CreateFolder(GeneratedRoot, name);
             return folder;
+        }
+
+        /// <summary>Scene asset the importer writes for this bundle.</summary>
+        public static string ScenePathFor(MapBundle bundle)
+        {
+            var name = AssetName(bundle.SourceFile, bundle.Directory);
+            return $"{GeneratedRoot}/{name}/{name}.unity";
         }
 
         static string AssetName(string sourceFile, string bundleDirectory)

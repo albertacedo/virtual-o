@@ -19,7 +19,7 @@ running again on a different machine with the same context.
 | `Backups/` | **no** | ignored by Git |
 | `site/`, `bin/`, `obj/`, logs | **no** | regenerated |
 | `tools/mapper/` | **no** | Local OpenOrienteering Mapper bundle; restore it or install Mapper separately when converting legacy OCAD files |
-| `Assets/VirtualO/Generated/` | **no** | Imported terrain, drape, classes and scene; rebuild with **Virtual-O > Import map.bundle…** from a bundle in `data/out/` |
+| `Assets/VirtualO/Generated/` | **no** | Imported terrain, classes, vector geometry and scene; rebuild with **Virtual-O > Import map.bundle…** from a bundle in `data/out/` |
 | `Library/`, `Temp/`, `Logs/`, `UserSettings/` | **no** | Unity regenerates them on first open |
 | Secrets and `.env` | **no** | recreated by hand, never committed |
 

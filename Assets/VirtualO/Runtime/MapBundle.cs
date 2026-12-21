@@ -43,6 +43,11 @@ namespace VirtualO
         public double ClassWest;
         public double ClassNorth;
 
+        /// <summary>Vector object collection path inside the bundle, relative to its directory.</summary>
+        public string VectorsFile;
+
+        public bool HasVectors => !string.IsNullOrEmpty(VectorsFile);
+
         public float MinElevation;
         public float MaxElevation;
         public readonly string[] ClassNames = new string[256];
@@ -89,6 +94,7 @@ namespace VirtualO
             bundle.CellSize = (float)Number(heightMetadata, "resolution", 0);
             bundle.MinElevation = (float)Number(heightMetadata, "minimumElevation", 0);
             bundle.MaxElevation = (float)Number(heightMetadata, "maximumElevation", 0);
+            bundle.VectorsFile = Text(manifest, "vectors", null);
             var gridOrigin = Object(heightMetadata, "origin");
             bundle.ClassWest = Number(gridOrigin, "easting", 0);
             bundle.ClassNorth = Number(gridOrigin, "northing", 0);

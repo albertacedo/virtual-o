@@ -2,17 +2,22 @@
 
 ## Current gaps
 
-1. **Unity importer shipped, vectors not yet imported** — `map.bundle` loads into a
-   playable Unity 6.3/URP terrain (Can Camps, accepted in a Play test on 2026-12-05); roads,
-   walls, buildings, cliffs and trees are still raster classes or painted lines.
+1. **Unity importer shipped, vector geometry first pass** — `map.bundle` loads into a
+   playable Unity 6.3/URP terrain (Can Camps, accepted in a Play test on 2026-12-05) and
+   the importer now draws visual vector geometry: road, path, track, railway and stream
+   ribbons, wall/fence/ruin slabs, extruded buildings with flat roofs, and flat water areas.
+   Trees, cliffs, rocks and point symbols are still raster classes or points, and the
+   geometry has no colliders.
 2. **Three terrain providers only** — ICGC/Catalonia, IGN/France and one Kartverket tile.
    A map from another country, or a multi-tile Norwegian map, stops the pipeline.
 3. **Terrain classes are provisional** — they describe map symbols, not movement speeds.
    Nothing in the bundle says how fast a forest or a marsh is.
 4. **OCAD 9 and older are rejected** — the reader stops at OCAD 10, and legacy maps must be
    converted by hand with OpenOrienteering Mapper.
-5. **Only terrain is 3D** — roads, walls, buildings, cliffs and trees are still raster
-   classes or painted lines; no geometry is generated for them.
+5. **Vector geometry is visual only** — colliders and gameplay rules for the vector
+   layers are not implemented, polygon holes (pond islands, building courtyards) are not
+   cut out, and rides, shoreline lines, marsh fills, trees, cliffs and point symbols are
+   not meshed yet.
 6. **No elevation model without a DTM provider** — a map with no CRS, or a fictional map,
    cannot download a DTM; the pipeline stops unless a manual terrain source is supplied.
    Automatic alignment now places a georeferenced map from its own contours and streams, but
@@ -27,11 +32,11 @@ Ordered by value / effort ratio:
 
 | # | What | Why | Effort |
 |---|---|---|---|
-| 1 | Unity importer and the first playable terrain from the Can Camps bundle | **Done** (Unity 6.3/URP, numerically verified and accepted in a Play test). Vector import remains. | High |
+| 1 | Unity importer and the first playable terrain from the Can Camps bundle | **Done** (Unity 6.3/URP, numerically verified and accepted in a Play test). First vector-geometry pass landed. | High |
 | 2 | Generalise terrain selection and add providers beyond the three CRSs | Every map outside Catalonia, France or a Norwegian sample currently stalls. | Mid |
 | 3 | Turn terrain classes into movement rules | The classes exist but no gameplay consumes them; the rules belong in versioned data, not code. | Mid |
 | 4 | OCAD 10+ reader coverage and a documented OCAD 9 conversion path | Legacy maps are common and today the pipeline refuses them. | Mid |
-| 5 | Generate 3D features (roads, walls, buildings, trees) from vectors and LiDAR | Visual fidelity and gameplay obstacles; depends on the importer. | High |
+| 5 | Complete 3D features: collision for vector geometry, trees, cliffs/rocks and point symbols | Visual fidelity and gameplay obstacles; the first vector layers are visual only and the remaining categories need bundle/engine decisions. | High |
 | 6 | Contour-derived elevation for maps without a DTM provider | Fictional and non-georeferenced maps are unplayable; the map already encodes elevation in its contours. | High |
 | 7 | Map-name geocoding as the last-resort location method | Maps with no internal CRS or hint need a starting point; the method is documented but not implemented. | Low |
 
@@ -51,9 +56,13 @@ taken. The ones still open live here:
 - **AGPL `ocad2geojson`** — keep it as a separate local tool, write an own reader, or ask
   the author for another licence. Needed before any public upload service.
 - **Tree generation** — procedural from LiDAR and the class raster, symbol points, or both.
-  Changes the bundle format, so decide before version 2.
+  Changes the bundle format; decide before moving tree data into the bundle.
 - **Movement rules location** — in the bundle as versioned data, or in the Unity project.
   A bundle-side rule keeps the converter the source of truth.
+- **Vector style and collision location** — **style resolved for the first pass**: widths,
+  heights and colours live in `VectorGeometryBuilder` in the Unity importer, with no bundle
+  format change. Collision and gameplay rules for vector objects are still open.
+
 
 ## Retired items
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using UnityEditor;
@@ -80,9 +81,15 @@ namespace VirtualO.EditorTools
         public static void VerifyScene()
         {
             var bundle = MapBundle.Load(BundleFromEnvironment());
-            var guids = AssetDatabase.FindAssets("t:Scene", new[] { "Assets/VirtualO/Generated" });
-            if (guids.Length == 0) throw new Exception("Virtual-O verify failed: no generated scene.");
-            var scenePath = AssetDatabase.GUIDToAssetPath(guids[0]);
+            // Other maps may have generated scenes in the same project, so open the one this
+            // bundle imports to instead of whichever scene the asset search returns first.
+            var scenePath = BundleImporter.ScenePathFor(bundle);
+            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath) == null)
+            {
+                var guids = AssetDatabase.FindAssets("t:Scene", new[] { "Assets/VirtualO/Generated" });
+                if (guids.Length == 0) throw new Exception("Virtual-O verify failed: no generated scene.");
+                scenePath = AssetDatabase.GUIDToAssetPath(guids[0]);
+            }
             EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
 
             var terrain = UnityEngine.Object.FindFirstObjectByType<Terrain>();
@@ -173,11 +180,86 @@ namespace VirtualO.EditorTools
 
             Check(UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline != null, "no render pipeline is assigned");
 
+            VerifyVectors(bundle);
+
             Debug.Log($"Virtual-O: verify ok — height {bundle.Width}x{bundle.Height} at {bundle.CellSize} m, " +
                       $"classes {bundle.ClassWidth}x{bundle.ClassHeight} at {bundle.ClassCellSize} m, " +
                       $"ground {groundTexture.width}x{groundTexture.height} px, " +
                       $"terrain {data.size.x:0.0}x{data.size.z:0.0} m, elevation {terrain.transform.position.y:0.00}-" +
                       $"{terrain.transform.position.y + data.size.y:0.00} m, spawn on {className}, scene {scenePath}");
+        }
+
+        /// <summary>
+        /// Checks the generated vector layers: every layer has a mesh and material, meshes sit
+        /// on the map, upward-facing surfaces face +Y and walls show horizontal normals.
+        /// Skipped for a bundle without vectors (old bundles stay importable).
+        /// </summary>
+        static void VerifyVectors(MapBundle bundle)
+        {
+            if (!bundle.HasVectors) return;
+            var vectors = UnityEngine.Object.FindFirstObjectByType<VectorGeometry>();
+            Check(vectors != null, "the scene has no vector geometry");
+            Check(vectors.featureCount > 0, "the vector file had no features");
+            Check(vectors.layers.Length > 0 && vectors.renderedFeatures > 0, "no vector geometry was generated");
+            Check(vectors.layers.Length == vectors.transform.childCount,
+                $"vector geometry has {vectors.layers.Length} layers but {vectors.transform.childCount} children");
+
+            var upward = new HashSet<string>
+            {
+                "major-roads", "roads", "vehicle-tracks", "paths", "footpaths",
+                "railways", "streams", "intermittent-streams", "water", "building-roofs",
+            };
+            var horizontal = new HashSet<string>
+            {
+                "walls", "high-walls", "fences", "high-fences", "ruins", "building-walls",
+            };
+            var totalVertices = 0;
+            foreach (var layer in vectors.layers)
+            {
+                var child = vectors.transform.Find(layer.name);
+                Check(child != null, $"vector layer {layer.name} has no child object");
+                var filter = child.GetComponent<MeshFilter>();
+                var renderer = child.GetComponent<MeshRenderer>();
+                Check(filter != null && filter.sharedMesh != null, $"vector layer {layer.name} has no mesh");
+                Check(renderer != null && renderer.sharedMaterial != null, $"vector layer {layer.name} has no material");
+                Check(renderer.sharedMaterial.shader.name == "Universal Render Pipeline/Lit",
+                    $"vector layer {layer.name} uses the {renderer.sharedMaterial.shader.name} shader");
+                var mesh = filter.sharedMesh;
+                Check(mesh.vertexCount == layer.vertices && mesh.triangles.Length / 3 == layer.triangles,
+                    $"vector layer {layer.name} mesh differs from its summary");
+                Check(layer.vertices > 0 && layer.triangles > 0, $"vector layer {layer.name} is empty");
+                var bounds = mesh.bounds;
+                Check(bounds.min.x >= -1f && bounds.max.x <= (float)bundle.MapWidth + 1f &&
+                      bounds.min.z >= -(float)bundle.MapHeight - 1f && bounds.max.z <= 1f,
+                    $"vector layer {layer.name} bounds {bounds.min}..{bounds.max} leave the map");
+                var normals = mesh.normals;
+                Check(normals != null && normals.Length == mesh.vertexCount, $"vector layer {layer.name} has no normals");
+                if (upward.Contains(layer.name))
+                {
+                    var facingAway = 0;
+                    var lowest = 1f;
+                    foreach (var normal in normals)
+                    {
+                        if (normal.y <= 0.1f) facingAway++;
+                        if (normal.y < lowest) lowest = normal.y;
+                    }
+                    Check(facingAway == 0, $"vector layer {layer.name} has {facingAway}/{normals.Length} vertices facing away from the sky (lowest {lowest:0.00})");
+                    var sum = 0f;
+                    foreach (var normal in normals) sum += normal.y;
+                    Check(sum / normals.Length > 0.7f, $"vector layer {layer.name} surfaces do not face up");
+                }
+                if (horizontal.Contains(layer.name))
+                {
+                    var sideways = 0;
+                    foreach (var normal in normals)
+                        if (Mathf.Abs(normal.y) < 0.2f) sideways++;
+                    Check(sideways > 0, $"vector layer {layer.name} has no vertical face");
+                }
+                totalVertices += layer.vertices;
+            }
+            Debug.Log($"Virtual-O: vector geometry verified — {vectors.renderedFeatures}/{vectors.featureCount} features, " +
+                      $"{vectors.layers.Length} layers, {totalVertices} vertices, " +
+                      $"{(float)vectors.renderedFeatures / Mathf.Max(1, vectors.featureCount):P0} of features drawn");
         }
 
         static string BundleFromEnvironment()
