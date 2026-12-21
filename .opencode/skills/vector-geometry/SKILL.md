@@ -31,13 +31,22 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   lowers the slab); 526–530 buildings follow `IsBuilding`, mirroring `structureClassName`
   (`batiment|building|maison|construction|house`), and only those are extruded. Keep the
   regexes in sync with the pipeline if symbol names change.
-- **Meshing:** ribbons are resampled every 4 m, with lanes for widths > 3.5 m and miter
-  normals limited to 2.2x; walls/fences/ruins are resampled every 2.5 m into slabs
-  (base embeds 0.6 m below the lowest local ground, top is 0.55–2.4 m above the highest);
-  buildings are clipped, re-wound to **negative signed area** in (x, z), extruded from
-  `min ground - 0.8 m` to `max ground + 3.2 m` with a flat roof; water is flat at ground +
-  0.06 m. `AddWater` and `AddBuilding` only use the outer ring; polygon holes (pond
-  islands, courtyards) are not cut out yet.
+- **Meshing:** line parts are cleaned first: duplicate points, parts with a bbox diagonal under
+  1.5 m (OCAD grid-intersection scribbles), out-and-back needle spikes on open lines (cosine
+  below −0.9, or below −0.75 with a leg under 5 m), and RDP micro-zigzags (0.25 m ribbons,
+  0.15 m walls); clipped segments shorter than 1 m are dropped. Ribbons are resampled every
+  3 m, every width gets `ceil(width / 2.5)` lanes, and miter normals are limited to 1.5x.
+  Lifts are 0.14 m major roads, 0.13 roads, 0.12 vehicle tracks/railways, 0.11 paths,
+  0.10 footpaths, 0.05 streams, 0.045 intermittent streams, 0.08 water. Walls, fences and
+  ruins are resampled every 2.5 m into slabs (base embeds 0.6 m below the lowest local
+  ground, top is 0.55–2.4 m above the highest). Buildings are clipped, re-wound to
+  **negative signed area** in (x, z), extruded from `min ground - 0.8 m` to
+  `max ground + 3.2 m` with a flat roof. Water rings are simplified (0.25 m) then
+  `RefineDraped` adaptively midpoint-subdivides triangles (red-green, no T-junctions) until
+  the ground deviates at most 0.05 m from the linear drape, capped at 8 passes; all water
+  vertices get an up normal so the sheet reads flat. `Triangulate` picks the best-shaped
+  ear rather than the first to avoid long slivers. `AddWater` and `AddBuilding` only use the
+  outer ring; polygon holes (pond islands, courtyards) are not cut out yet.
 - **Winding (the trap):** Unity front faces are **clockwise when viewed from the front**.
   In the (x, z) plane with x right and z up on screen, positive signed area is
   counter-clockwise seen from above, so it faces **down** and is invisible from the sky.
@@ -56,7 +65,7 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   normals. Run batch `ImportAndVerify` with `VIRTUALO_BUNDLE` set, Unity **closed**, `-quit`
   and preferably `-nographics` (without `-quit` a successful batch stays open forever;
   failed methods abort and exit 1). Current baselines: Bugeat Nord 117/2,347 features in 11
-  layers, 65,676 vertices; Can Camps 1,653/8,013 features in 16 layers, 655,536 vertices.
+  layers, 78,074 vertices; Can Camps 1,653/8,013 features in 16 layers, 311,290 vertices.
   For a visual check, render a camera to a temporary PNG in a batch run without
   `-nographics` (the temporary editor script must not be committed).
 - **Generated settings:** `BundleImporter` rewrites the tracked

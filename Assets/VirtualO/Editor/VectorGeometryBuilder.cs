@@ -22,9 +22,17 @@ namespace VirtualO.EditorTools
     /// </summary>
     public static class VectorGeometryBuilder
     {
-        const float RibbonStep = 4f;
+        const float RibbonStep = 3f;
         const float WallStep = 2.5f;
         const float GroundSampleStep = 3f;
+        const float RibbonSimplify = 0.25f;
+        const float WallSimplify = 0.15f;
+        const float MinimumLineSpan = 1.5f;
+        const float MinimumLineLength = 1f;
+        const float MaxMiterFactor = 1.5f;
+        const float WaterTolerance = 0.05f;
+        const int WaterMaxPasses = 8;
+        const float WaterSimplify = 0.25f;
         const float BuildingWallHeight = 3.2f;
         const float BuildingBaseEmbed = 0.8f;
         const float WallBaseEmbed = 0.6f;
@@ -89,15 +97,15 @@ namespace VirtualO.EditorTools
 
         static readonly LayerSpec[] Specs =
         {
-            new LayerSpec(Layer.MajorRoads, "major-roads", LayerMode.Ribbon, new Color32(48, 48, 50, 255), 0.1f, width: 8f, lift: 0.08f),
-            new LayerSpec(Layer.Roads, "roads", LayerMode.Ribbon, new Color32(82, 82, 84, 255), 0.1f, width: 5f, lift: 0.07f),
-            new LayerSpec(Layer.VehicleTracks, "vehicle-tracks", LayerMode.Ribbon, new Color32(139, 116, 80, 255), 0.05f, width: 4f, lift: 0.06f),
-            new LayerSpec(Layer.Paths, "paths", LayerMode.Ribbon, new Color32(174, 143, 99, 255), 0.05f, width: 3f, lift: 0.05f),
-            new LayerSpec(Layer.Footpaths, "footpaths", LayerMode.Ribbon, new Color32(156, 127, 90, 255), 0.05f, width: 2.5f, lift: 0.05f),
-            new LayerSpec(Layer.Railways, "railways", LayerMode.Ribbon, new Color32(74, 78, 84, 255), 0.1f, width: 3f, lift: 0.06f),
+            new LayerSpec(Layer.MajorRoads, "major-roads", LayerMode.Ribbon, new Color32(48, 48, 50, 255), 0.1f, width: 8f, lift: 0.14f),
+            new LayerSpec(Layer.Roads, "roads", LayerMode.Ribbon, new Color32(82, 82, 84, 255), 0.1f, width: 5f, lift: 0.13f),
+            new LayerSpec(Layer.VehicleTracks, "vehicle-tracks", LayerMode.Ribbon, new Color32(139, 116, 80, 255), 0.05f, width: 4f, lift: 0.12f),
+            new LayerSpec(Layer.Paths, "paths", LayerMode.Ribbon, new Color32(174, 143, 99, 255), 0.05f, width: 3f, lift: 0.11f),
+            new LayerSpec(Layer.Footpaths, "footpaths", LayerMode.Ribbon, new Color32(156, 127, 90, 255), 0.05f, width: 2.5f, lift: 0.10f),
+            new LayerSpec(Layer.Railways, "railways", LayerMode.Ribbon, new Color32(74, 78, 84, 255), 0.1f, width: 3f, lift: 0.12f),
             new LayerSpec(Layer.Streams, "streams", LayerMode.Ribbon, new Color32(63, 155, 201, 255), 0.35f, width: 2f, lift: 0.05f),
-            new LayerSpec(Layer.IntermittentStreams, "intermittent-streams", LayerMode.Ribbon, new Color32(107, 183, 220, 255), 0.3f, width: 1.4f, lift: 0.05f),
-            new LayerSpec(Layer.Water, "water", LayerMode.Water, new Color32(71, 169, 209, 255), 0.5f, lift: 0.06f),
+            new LayerSpec(Layer.IntermittentStreams, "intermittent-streams", LayerMode.Ribbon, new Color32(107, 183, 220, 255), 0.3f, width: 1.4f, lift: 0.045f),
+            new LayerSpec(Layer.Water, "water", LayerMode.Water, new Color32(71, 169, 209, 255), 0.5f, lift: 0.08f),
             new LayerSpec(Layer.Walls, "walls", LayerMode.Wall, new Color32(142, 132, 120, 255), thickness: 0.5f, height: 1.15f, castsShadows: true),
             new LayerSpec(Layer.HighWalls, "high-walls", LayerMode.Wall, new Color32(95, 84, 74, 255), thickness: 0.7f, height: 2.4f, castsShadows: true),
             new LayerSpec(Layer.Fences, "fences", LayerMode.Wall, new Color32(143, 114, 75, 255), thickness: 0.25f, height: 1.2f, castsShadows: true),
@@ -318,6 +326,17 @@ namespace VirtualO.EditorTools
             return false;
         }
 
+        // A water surface should read as one flat sheet. Drape triangles follow the DTM
+        // slope, so their computed normals show faint diagonal facets across a lake, and
+        // shoreline needle triangles can swing almost sideways into dark shards. Give the
+        // whole layer an up normal; the geometry still hugs the ground.
+        static void SetWaterNormalsUp(Mesh mesh)
+        {
+            var normals = new Vector3[mesh.vertexCount];
+            for (var i = 0; i < normals.Length; i++) normals[i] = Vector3.up;
+            mesh.normals = normals;
+        }
+
         static void Emit(GameObject root, string folder, List<VectorGeometry.Layer> layers, LayerSpec spec, MeshBuffer buffer, int features)
         {
             if (buffer.Vertices.Count == 0 || buffer.Triangles.Count == 0) return;
@@ -328,6 +347,7 @@ namespace VirtualO.EditorTools
             mesh.SetVertices(buffer.Vertices);
             mesh.SetTriangles(buffer.Triangles, 0);
             mesh.RecalculateNormals();
+            if (spec.Mode == LayerMode.Water) SetWaterNormalsUp(mesh);
             mesh.RecalculateBounds();
             AssetDatabase.CreateAsset(mesh, $"{folder}/vectors-{spec.Name}.asset");
 
@@ -362,8 +382,11 @@ namespace VirtualO.EditorTools
         {
             foreach (var part in feature.Parts)
             {
-                foreach (var clipped in ClipPolyline(part, mapRect))
+                var prepared = PreparePolyline(part, RibbonSimplify);
+                if (prepared.Count < 2) continue;
+                foreach (var clipped in ClipPolyline(prepared, mapRect))
                 {
+                    if (PolylineLength(clipped) < MinimumLineLength) continue;
                     var points = Resample(clipped, RibbonStep);
                     if (points.Count < 2) continue;
                     var closed = points.Count > 2 && Vector2.Distance(points[0], points[points.Count - 1]) < 0.05f;
@@ -372,7 +395,7 @@ namespace VirtualO.EditorTools
                     if (stations < 2) continue;
                     var normals = MiterNormals(points, closed);
 
-                    var lanes = width <= 3.5f ? 1 : Mathf.CeilToInt(width / 2.5f);
+                    var lanes = Mathf.Max(1, Mathf.CeilToInt(width / 2.5f));
                     var row = lanes + 1;
                     var first = buffer.Vertices.Count;
                     for (var s = 0; s < stations; s++)
@@ -414,15 +437,26 @@ namespace VirtualO.EditorTools
         {
             if (feature.Parts.Count == 0) return;
             // Only the outer ring is filled; holes (islands in a pond) are not cut out yet.
-            var ring = ClipPolygon(feature.Parts[0], mapRect);
+            // Simplify the ring first: dense near-straight shoreline points make ear
+            // clipping emit long slivers, and a sliver draped on a slope gets a sideways
+            // normal that shows as a dark shard in the water.
+            var ring = ClipPolygon(PreparePolyline(feature.Parts[0], WaterSimplify), mapRect);
             if (ring.Count < 3) return;
             var triangles = Triangulate(ring);
             if (triangles.Count == 0) return;
 
+            // Draped water triangles need enough interior vertices to stay above the
+            // terrain: a ring-only triangulation bridges across the basin and terrain
+            // pokes through the surface. Refine only triangles whose height deviates
+            // from linear by more than WaterTolerance, so flat water keeps a light mesh
+            // and the lift stays larger than the worst interpolation error.
+            var positions = new List<Vector2>(ring);
+            RefineDraped(positions, triangles, WaterTolerance, ground);
+
             var first = buffer.Vertices.Count;
-            foreach (var p in ring)
+            foreach (var p in positions)
                 buffer.Add(new Vector3(p.x, ground(p.x, p.y) + lift, p.y));
-            for (var index = 0; index < triangles.Count; index += 3)
+            for (var index = 0; index + 2 < triangles.Count; index += 3)
                 buffer.UpwardTriangle(first + triangles[index], first + triangles[index + 1], first + triangles[index + 2]);
         }
 
@@ -433,8 +467,11 @@ namespace VirtualO.EditorTools
             var wallHeight = lowerIfRuined && IsRuinDescription(feature.Description) ? Mathf.Min(height, RuinedWallHeight) : height;
             foreach (var part in feature.Parts)
             {
-                foreach (var clipped in ClipPolyline(part, mapRect))
+                var prepared = PreparePolyline(part, WallSimplify);
+                if (prepared.Count < 2) continue;
+                foreach (var clipped in ClipPolyline(prepared, mapRect))
                 {
+                    if (PolylineLength(clipped) < MinimumLineLength) continue;
                     var points = Resample(clipped, WallStep);
                     if (points.Count < 2) continue;
                     var closed = points.Count > 2 && Vector2.Distance(points[0], points[points.Count - 1]) < 0.05f;
@@ -516,8 +553,8 @@ namespace VirtualO.EditorTools
             if (ring.Count < 3) return;
             // Negative signed area (clockwise seen from above) makes (dz, -dx) the outward
             // side of every edge, so the wall triangles face out of the building.
-            if (SignedArea2(ring) > 0f) ring.Reverse();
-            if (Mathf.Abs(SignedArea2(ring)) < 1f) return;
+            if (SignedArea2(ring) > 0) ring.Reverse();
+            if (Math.Abs(SignedArea2(ring)) < 1.0) return;
 
             var low = float.MaxValue;
             var high = float.MinValue;
@@ -561,6 +598,168 @@ namespace VirtualO.EditorTools
 
         // ---------- polyline helpers ----------
 
+        /// <summary>
+        /// Turns one raw OCAD part into a clean centreline before it is clipped, resampled
+        /// and given a width: drops duplicate and sub-metre scribble parts, collapses
+        /// out-and-back spikes that would fold a ribbon over itself, and removes micro
+        /// zigzags with RDP so miter normals do not fan out into spikes.
+        /// </summary>
+        static List<Vector2> PreparePolyline(IList<Vector2> source, float tolerance)
+        {
+            var line = CleanLine(source);
+            if (line.Count < 2) return line;
+            if (PolylineSpan(line) < MinimumLineSpan) return new List<Vector2>();
+
+            var closed = line.Count > 3 && Vector2.Distance(line[0], line[line.Count - 1]) <= 0.05f;
+            if (closed) line.RemoveAt(line.Count - 1);
+            if (!closed)
+            {
+                line = RemoveSpikes(line);
+                line = CleanLine(line);
+            }
+            line = Simplify(line, tolerance, closed);
+            line = CleanLine(line);
+            if (closed && line.Count >= 3) line.Add(line[0]);
+            return line;
+        }
+
+        static float PolylineSpan(IList<Vector2> points)
+        {
+            var min = points[0];
+            var max = points[0];
+            for (var i = 1; i < points.Count; i++)
+            {
+                min = Vector2.Min(min, points[i]);
+                max = Vector2.Max(max, points[i]);
+            }
+            return Vector2.Distance(min, max);
+        }
+
+        static float PolylineLength(IList<Vector2> points)
+        {
+            var length = 0f;
+            for (var i = 1; i < points.Count; i++)
+                length += Vector2.Distance(points[i - 1], points[i]);
+            return length;
+        }
+
+        /// <summary>
+        /// Removes needle vertices where a polyline doubles back on itself: OCAD drafts
+        /// often carry a one-point spur or a retraced dead end, and a wide ribbon over it
+        /// folds into a visible bow-tie. Genuine switchbacks turn through several points
+        /// and survive.
+        /// </summary>
+        static List<Vector2> RemoveSpikes(List<Vector2> source)
+        {
+            var line = new List<Vector2>(source);
+            var changed = true;
+            while (changed && line.Count > 2)
+            {
+                changed = false;
+                for (var i = 1; i < line.Count - 1; i++)
+                {
+                    var incoming = line[i] - line[i - 1];
+                    var outgoing = line[i + 1] - line[i];
+                    var inLength = incoming.magnitude;
+                    var outLength = outgoing.magnitude;
+                    if (inLength < 0.05f || outLength < 0.05f)
+                    {
+                        line.RemoveAt(i);
+                        changed = true;
+                        break;
+                    }
+                    var cosine = Vector2.Dot(incoming, outgoing) / (inLength * outLength);
+                    if (cosine < -0.9f || (cosine < -0.75f && Mathf.Min(inLength, outLength) < 5f))
+                    {
+                        line.RemoveAt(i);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            return line;
+        }
+
+        /// <summary>
+        /// Ramer-Douglas-Peucker simplification with an iterative stack. Closed rings are
+        /// anchored at the vertex farthest from the start so the closing seam is kept.
+        /// </summary>
+        static List<Vector2> Simplify(IList<Vector2> points, float tolerance, bool closed)
+        {
+            var count = points.Count;
+            if (count < 3) return new List<Vector2>(points);
+            var keep = new bool[count];
+            keep[0] = true;
+            keep[count - 1] = true;
+            var threshold = tolerance * tolerance;
+
+            if (closed)
+            {
+                var far = 1;
+                var best = -1f;
+                for (var i = 1; i < count - 1; i++)
+                {
+                    var distance = (points[i] - points[0]).sqrMagnitude;
+                    if (distance > best)
+                    {
+                        best = distance;
+                        far = i;
+                    }
+                }
+                keep[far] = true;
+                RdpMark(points, 0, far, threshold, keep);
+                RdpMark(points, far, count - 1, threshold, keep);
+            }
+            else
+            {
+                RdpMark(points, 0, count - 1, threshold, keep);
+            }
+
+            var result = new List<Vector2>(count);
+            for (var i = 0; i < count; i++)
+                if (keep[i]) result.Add(points[i]);
+            return result;
+        }
+
+        static void RdpMark(IList<Vector2> points, int first, int last, float threshold, bool[] keep)
+        {
+            var stack = new Stack<Vector2Int>();
+            stack.Push(new Vector2Int(first, last));
+            while (stack.Count > 0)
+            {
+                var range = stack.Pop();
+                if (range.y <= range.x + 1) continue;
+                var a = points[range.x];
+                var ab = points[range.y] - a;
+                var abLength = ab.magnitude;
+                var index = -1;
+                var farthest = threshold;
+                for (var i = range.x + 1; i < range.y; i++)
+                {
+                    var ap = points[i] - a;
+                    float distance;
+                    if (abLength < 1e-5f)
+                    {
+                        distance = ap.sqrMagnitude;
+                    }
+                    else
+                    {
+                        var cross = ab.x * ap.y - ab.y * ap.x;
+                        distance = cross * cross / (abLength * abLength);
+                    }
+                    if (distance > farthest)
+                    {
+                        farthest = distance;
+                        index = i;
+                    }
+                }
+                if (index < 0) continue;
+                keep[index] = true;
+                stack.Push(new Vector2Int(range.x, index));
+                stack.Push(new Vector2Int(index, range.y));
+            }
+        }
+
         static List<Vector2> CleanLine(IList<Vector2> points)
         {
             var result = new List<Vector2>(points.Count);
@@ -586,7 +785,8 @@ namespace VirtualO.EditorTools
         }
 
         // Miter normal: perpendicular to each segment, averaged at corners and at most
-        // 2.2x longer so sharp bends do not explode. Direction of the offset is (dz, -dx).
+        // MaxMiterFactor longer so sharp bends do not explode. Direction of the offset is
+        // (dz, -dx).
         static Vector2[] MiterNormals(List<Vector2> points, bool closed)
         {
             var count = points.Count;
@@ -622,7 +822,7 @@ namespace VirtualO.EditorTools
                     else
                     {
                         var miter = sum.normalized;
-                        var factor = Mathf.Min(1f / Mathf.Max(0.35f, Vector2.Dot(miter, nIn)), 2.2f);
+                        var factor = Mathf.Min(1f / Mathf.Max(0.35f, Vector2.Dot(miter, nIn)), MaxMiterFactor);
                         normals[i] = miter * factor;
                     }
                 }
@@ -780,15 +980,16 @@ namespace VirtualO.EditorTools
         }
 
         // Twice the signed area in the x/z plane; positive is the winding used for roof
-        // triangles and outward building walls.
-        static float SignedArea2(IList<Vector2> ring)
+        // triangles and outward building walls. Accumulated in double so long building or
+        // water rings with hundreds of vertices do not lose the sign to float cancellation.
+        static double SignedArea2(IList<Vector2> ring)
         {
-            var sum = 0f;
+            var sum = 0.0;
             for (var i = 0; i < ring.Count; i++)
             {
                 var a = ring[i];
                 var b = ring[(i + 1) % ring.Count];
-                sum += a.x * b.y - b.x * a.y;
+                sum += (double)a.x * b.y - (double)b.x * a.y;
             }
             return sum;
         }
@@ -810,6 +1011,151 @@ namespace VirtualO.EditorTools
         }
 
         /// <summary>
+        /// Adaptive conforming midpoint subdivision of a triangulated area. A pass marks
+        /// every edge whose midpoint height or triangle centroid height deviates from the
+        /// linear interpolation of its vertices by more than <paramref name="tolerance"/>,
+        /// then splits each triangle according to its marked edges (red-green refinement),
+        /// so neighbouring triangles never leave a T-junction or crack. Stops when the
+        /// terrain is within tolerance of the draped surface, or after
+        /// <see cref="WaterMaxPasses"/> passes. Used to drape water polygons closely enough
+        /// that the terrain does not poke through, without refining flat areas.
+        /// </summary>
+        static void RefineDraped(List<Vector2> positions, List<int> triangles, float tolerance,
+            Func<float, float, float> ground)
+        {
+            var heights = new List<float>(positions.Count);
+            foreach (var p in positions) heights.Add(ground(p.x, p.y));
+            var marked = new HashSet<long>();
+            var edgeMidGround = new Dictionary<long, float>();
+            var midpointCache = new Dictionary<long, int>();
+            var refined = new List<int>(triangles.Count * 2);
+
+            for (var pass = 0; pass < WaterMaxPasses; pass++)
+            {
+                marked.Clear();
+                edgeMidGround.Clear();
+                for (var t = 0; t + 2 < triangles.Count; t += 3)
+                {
+                    var a = triangles[t];
+                    var b = triangles[t + 1];
+                    var c = triangles[t + 2];
+                    MarkEdge(a, b, positions, heights, edgeMidGround, marked, tolerance, ground);
+                    MarkEdge(b, c, positions, heights, edgeMidGround, marked, tolerance, ground);
+                    MarkEdge(c, a, positions, heights, edgeMidGround, marked, tolerance, ground);
+
+                    var centroid = (positions[a] + positions[b] + positions[c]) / 3f;
+                    var linear = (heights[a] + heights[b] + heights[c]) / 3f;
+                    if (Mathf.Abs(ground(centroid.x, centroid.y) - linear) > tolerance)
+                    {
+                        marked.Add(EdgeKey(a, b));
+                        marked.Add(EdgeKey(b, c));
+                        marked.Add(EdgeKey(c, a));
+                    }
+                }
+                if (marked.Count == 0) break;
+
+                midpointCache.Clear();
+                refined.Clear();
+                for (var t = 0; t + 2 < triangles.Count; t += 3)
+                {
+                    var a = triangles[t];
+                    var b = triangles[t + 1];
+                    var c = triangles[t + 2];
+                    var ab = SplitMidpoint(a, b, positions, heights, midpointCache, edgeMidGround, marked, ground);
+                    var bc = SplitMidpoint(b, c, positions, heights, midpointCache, edgeMidGround, marked, ground);
+                    var ca = SplitMidpoint(c, a, positions, heights, midpointCache, edgeMidGround, marked, ground);
+
+                    if (ab < 0 && bc < 0 && ca < 0)
+                    {
+                        refined.Add(a);
+                        refined.Add(b);
+                        refined.Add(c);
+                    }
+                    else if (ab >= 0 && bc >= 0 && ca >= 0)
+                    {
+                        refined.Add(a); refined.Add(ab); refined.Add(ca);
+                        refined.Add(ab); refined.Add(b); refined.Add(bc);
+                        refined.Add(ca); refined.Add(bc); refined.Add(c);
+                        refined.Add(ab); refined.Add(bc); refined.Add(ca);
+                    }
+                    else if (ab >= 0 && bc >= 0)
+                    {
+                        refined.Add(a); refined.Add(ab); refined.Add(bc);
+                        refined.Add(ab); refined.Add(b); refined.Add(bc);
+                        refined.Add(a); refined.Add(bc); refined.Add(c);
+                    }
+                    else if (bc >= 0 && ca >= 0)
+                    {
+                        refined.Add(b); refined.Add(bc); refined.Add(ca);
+                        refined.Add(bc); refined.Add(c); refined.Add(ca);
+                        refined.Add(b); refined.Add(ca); refined.Add(a);
+                    }
+                    else if (ca >= 0 && ab >= 0)
+                    {
+                        refined.Add(c); refined.Add(ca); refined.Add(ab);
+                        refined.Add(ca); refined.Add(a); refined.Add(ab);
+                        refined.Add(c); refined.Add(ab); refined.Add(b);
+                    }
+                    else if (ab >= 0)
+                    {
+                        refined.Add(a); refined.Add(ab); refined.Add(c);
+                        refined.Add(ab); refined.Add(b); refined.Add(c);
+                    }
+                    else if (bc >= 0)
+                    {
+                        refined.Add(b); refined.Add(bc); refined.Add(a);
+                        refined.Add(bc); refined.Add(c); refined.Add(a);
+                    }
+                    else
+                    {
+                        refined.Add(c); refined.Add(ca); refined.Add(b);
+                        refined.Add(ca); refined.Add(a); refined.Add(b);
+                    }
+                }
+                triangles.Clear();
+                triangles.AddRange(refined);
+            }
+        }
+
+        static long EdgeKey(int a, int b)
+        {
+            var low = Mathf.Min(a, b);
+            var high = Mathf.Max(a, b);
+            return ((long)low << 32) | (uint)high;
+        }
+
+        static void MarkEdge(int a, int b, List<Vector2> positions, List<float> heights,
+            Dictionary<long, float> edgeMidGround, HashSet<long> marked, float tolerance,
+            Func<float, float, float> ground)
+        {
+            var key = EdgeKey(a, b);
+            if (!edgeMidGround.TryGetValue(key, out var midGround))
+            {
+                var mid = (positions[a] + positions[b]) * 0.5f;
+                midGround = ground(mid.x, mid.y);
+                edgeMidGround[key] = midGround;
+            }
+            if (Mathf.Abs(midGround - (heights[a] + heights[b]) * 0.5f) > tolerance)
+                marked.Add(key);
+        }
+
+        static int SplitMidpoint(int a, int b, List<Vector2> positions, List<float> heights,
+            Dictionary<long, int> midpointCache, Dictionary<long, float> edgeMidGround,
+            HashSet<long> marked, Func<float, float, float> ground)
+        {
+            var key = EdgeKey(a, b);
+            if (!marked.Contains(key)) return -1;
+            if (midpointCache.TryGetValue(key, out var existing)) return existing;
+            var position = (positions[a] + positions[b]) * 0.5f;
+            var y = edgeMidGround.TryGetValue(key, out var cached) ? cached : ground(position.x, position.y);
+            var index = positions.Count;
+            positions.Add(position);
+            heights.Add(y);
+            midpointCache[key] = index;
+            return index;
+        }
+
+        /// <summary>
         /// Ear-clips a simple ring and returns triangle indices into the ring. Triangles are
         /// clockwise in x/z seen from above, which makes both roofs and water face +Y.
         /// </summary>
@@ -819,7 +1165,7 @@ namespace VirtualO.EditorTools
             var count = ring.Count;
             if (count < 3) return triangles;
             var indices = new List<int>(count);
-            if (SignedArea2(ring) >= 0f)
+            if (SignedArea2(ring) >= 0.0)
                 for (var i = 0; i < count; i++) indices.Add(i);
             else
                 for (var i = count - 1; i >= 0; i--) indices.Add(i);
@@ -827,7 +1173,11 @@ namespace VirtualO.EditorTools
             var guard = count * count + 16;
             while (indices.Count > 3 && guard-- > 0)
             {
-                var earFound = false;
+                // Pick the best-shaped valid ear instead of the first one: clipping a long
+                // boundary corner as early as possible creates thin slivers whose normals
+                // point sideways once draped on uneven ground.
+                var bestK = -1;
+                var bestScore = -1f;
                 for (var k = 0; k < indices.Count; k++)
                 {
                     var ia = indices[(k + indices.Count - 1) % indices.Count];
@@ -836,7 +1186,8 @@ namespace VirtualO.EditorTools
                     var a = ring[ia];
                     var b = ring[ib];
                     var c = ring[ic];
-                    if (Cross(a, b, c) <= 1e-5f) continue;
+                    var area2 = Cross(a, b, c);
+                    if (area2 <= 1e-5f) continue;
 
                     var contains = false;
                     for (var m = 0; m < indices.Count; m++)
@@ -851,14 +1202,25 @@ namespace VirtualO.EditorTools
                     }
                     if (contains) continue;
 
-                    triangles.Add(ia);
-                    triangles.Add(ib);
-                    triangles.Add(ic);
-                    indices.RemoveAt(k);
-                    earFound = true;
-                    break;
+                    var ab = (b - a).sqrMagnitude;
+                    var bc = (c - b).sqrMagnitude;
+                    var ca = (a - c).sqrMagnitude;
+                    var score = area2 / Mathf.Max(1e-6f, ab + bc + ca);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestK = k;
+                    }
                 }
-                if (!earFound) break;
+                if (bestK < 0) break;
+
+                var earA = indices[(bestK + indices.Count - 1) % indices.Count];
+                var earB = indices[bestK];
+                var earC = indices[(bestK + 1) % indices.Count];
+                triangles.Add(earA);
+                triangles.Add(earB);
+                triangles.Add(earC);
+                indices.RemoveAt(bestK);
             }
 
             if (indices.Count == 3)
