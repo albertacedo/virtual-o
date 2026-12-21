@@ -165,16 +165,28 @@ function intersectsExtent(bounds, extent) {
     bounds.minY <= extent.north && bounds.maxY >= extent.south
 }
 
+// Map furniture (grid meridians, legend, cartouche panels) is excluded from the class
+// raster; drop the same features from the vector layer so panels or legend lines never
+// become road or water geometry in Unity.
+const excludedFeatureIds = new Set(classMetadata?.excludedFeatureIds ?? [])
+
 async function writeVectors(target) {
-  if (!crop) {
+  if (!crop && excludedFeatureIds.size === 0) {
     await copy(path.join(mapDir, 'objects-georeferenced.geojson'), target)
-    return { total: null, kept: null }
+    return { total: null, kept: null, excluded: 0 }
   }
   const collection = await readJson(path.join(mapDir, 'objects-georeferenced.geojson'))
-  const features = collection.features.filter((feature) => intersectsExtent(featureBounds(feature.geometry), bundleExtent))
+  let excluded = 0
+  const features = collection.features.filter((feature) => {
+    if (excludedFeatureIds.has(feature.id)) {
+      excluded += 1
+      return false
+    }
+    return !crop || intersectsExtent(featureBounds(feature.geometry), bundleExtent)
+  })
   await fs.mkdir(path.dirname(target), { recursive: true })
   await fs.writeFile(target, `${JSON.stringify({ ...collection, features })}\n`)
-  return { total: collection.features.length, kept: features.length }
+  return { total: collection.features.length, kept: features.length, excluded }
 }
 
 await fs.rm(bundleDir, { recursive: true, force: true })
@@ -313,9 +325,10 @@ await fs.writeFile(path.join(bundleDir, 'manifest.json'), `${JSON.stringify(mani
 
 console.log(`  wrote ${path.join(bundleDir, 'manifest.json')}`)
 console.log(`  map extent is covered by the DTM: ${covers}`)
-if (crop) {
-  console.log(`  cropped to map content: ${classCrop.width} x ${classCrop.height} class cells at ${classMetadata.resolution} m ` +
-    `(${bundleExtent.east - bundleExtent.west} x ${bundleExtent.north - bundleExtent.south} m), ` +
-    `heightmap ${crop.width} x ${crop.height} at ${dtm.resolution} m`)
-  console.log(`  vectors kept: ${vectors.kept}/${vectors.total}`)
+if (crop) console.log(`  cropped to map content: ${classCrop.width} x ${classCrop.height} class cells at ${classMetadata.resolution} m ` +
+  `(${bundleExtent.east - bundleExtent.west} x ${bundleExtent.north - bundleExtent.south} m), ` +
+  `heightmap ${crop.width} x ${crop.height} at ${dtm.resolution} m`)
+if (vectors.total !== null) {
+  console.log(`  vectors kept: ${vectors.kept}/${vectors.total}` +
+    (vectors.excluded ? ` (${vectors.excluded} map furniture features excluded)` : ''))
 }

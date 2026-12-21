@@ -1,6 +1,6 @@
 ---
 name: terrain-classification
-description: Use when changing OCAD terrain-symbol mapping, class rasterisation, class cell size or line strokes, fence and wall passability, overlap handling, map-grid-line, legend or cartouche-panel filtering, or unclassified areas.
+description: Use when changing OCAD terrain-symbol mapping, class rasterisation, class cell size or line strokes, fence and wall passability, building/settlement/parking structure symbols, overlap handling, map-grid-line, legend or cartouche-panel filtering, or unclassified areas.
 ---
 
 # Terrain classification
@@ -24,6 +24,16 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
   fence. Classes are `passable_wall`, `passable_fence`, `impassable_wall`,
   `impassable_fence`; `TerrainClassRules` gives the passable ones a slow speed and blocks
   the impassable ones. The legacy name `wall` stays blocked for old bundles.
+- **Buildings, settlement zones and parking (codes 526–530) are also resolved from the
+  symbol description**, because the code numbers differ between maps (Bugeat: `526.0
+  Bâtiment`, `527.0 Zone d'habitat`; Can Camps: `527.0 Bâtiment`, `527.1 Construction /
+  Petit bâtiment`, `528.0 Zone d'habitat`, `530.0 Parking`). `structureClassName` maps
+  `batiment|building|maison|construction|house` → `building`,
+  `habitat|settlement|agglom|village` → `settlement`, `parking` → `parking`; unmatched
+  526–530 features (Can Camps `530.1 Borera` courts, Bugeat `530.0 Ruine` lines) stay
+  unmapped. `legend.json` records `structureDescriptions` and `metadata.json` counts them as
+  mapped/unmapped like any other symbol. The Unity vector builder mirrors the building
+  regex; change both together.
 - **A ride (`Petite laie`, code 509) is runnable forest, not a footpath.** Mapping it to
   `footpath` drew a ladder of brown rungs across steep forested slopes in the class drape,
   which read as stepped/terraced terrain. `forest_runnable` has priority 23 so the ride can
@@ -59,6 +69,13 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
   never becomes water and never enters the content bounds. Bugeat Nord: 14 features excluded,
   water dropped from 93,556 to 40,625 cells with the real river and lakes kept; metadata
   records `excludedPanelFeatures`, `excludedPanels` and `panelMethod`.
+- **The excluded features are dropped from the bundle vectors too.** `metadata.json` writes
+  `excludedFeatureIds` (feature `id`, not index) for the same meridian, legend and panel
+  sets, and `build-bundle.mjs` filters them out of `vectors/objects.geojson`. Bugeat loses
+  14 panel features and Can Camps 120 meridian/legend features, so a legend swatch or
+  control-description panel never becomes a road, wall or lake mesh in Unity. When a new
+  furniture detector is added, add its indices to the union that builds
+  `excludedFeatureIds`.
 - **Can Camps white forest:** the legend labels a white swatch as `Bosc`, so blank cells
   inside the mapped area are runnable forest. The rasteriser fills them with
   `forest_runnable` (class ID 29, priority 23) only after rasterising every non-text,

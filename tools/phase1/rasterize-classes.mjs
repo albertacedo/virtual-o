@@ -97,13 +97,11 @@ mapCode(516, 'railway', 5)
 mapCode(509, 'forest_runnable', 3)
 // Wall and fence codes differ between maps (Bugeat 519-524, Can Camps 520-525), so they
 // are resolved per feature from the symbol description; see wallFenceClassName below.
-for (const code of [527]) mapCode(code, 'building')
-mapCode(528, 'settlement')
+// Building, settlement and parking codes are resolved per feature from the symbol
+// description (code numbering differs between maps); see structureClassName below.
 mapCode(607, 'forbidden_area')
 mapSymbol(1, '3', 'paved_surface')
 mapSymbol(412, '0', 'orchard')
-mapSymbol(530, '0', 'parking')
-mapSymbol(530, '2', 'parking')
 
 // The class raster may be finer than the DTM: a 5 m cell cannot hold a 3 m footpath,
 // so a diagonal path becomes a chain of corner-touching cells and walking along it
@@ -145,6 +143,7 @@ for (const panel of panelDetection.panels) {
 const observedSymbolClasses = new Map()
 const observedLineWidths = new Map()
 const wallFenceDescriptions = new Map()
+const structureDescriptions = new Map()
 
 function normalizeText(value) {
   return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
@@ -160,6 +159,22 @@ function wallFenceClassName(description) {
   const impassable = /infranchissable|\bhigh\b/.test(text)
   if (isWall) return impassable ? 'impassable_wall' : 'passable_wall'
   return impassable ? 'impassable_fence' : 'passable_fence'
+}
+
+// Buildings, settlement zones and parking areas share a code range with different
+// numbering on each map (Bugeat: 526 Batiment, 527 Zone d'habitat; Can Camps: 527
+// Batiment, 528 Zone d'habitat, 530 Parking), so the symbol description decides.
+function structureClassName(code, sub, description) {
+  const text = normalizeText(description)
+  if (/batiment|building|maison|construction|house/.test(text)) return 'building'
+  if (/habitat|settlement|agglom|village/.test(text)) return 'settlement'
+  if (/parking/.test(text)) return 'parking'
+  if (!text) {
+    if (code === 526 || code === 527) return 'building'
+    if (code === 528) return 'settlement'
+    if (code === 530 && (sub === '0' || sub === '2')) return 'parking'
+  }
+  return null
 }
 
 function lineParts(geometry) {
@@ -900,6 +915,21 @@ for (let featureIndex = 0; featureIndex < collection.features.length; featureInd
     rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass, stroke))
     continue
   }
+  if (code >= 526 && code <= 530) {
+    const structure = structureClassName(code, sub, description)
+    if (structure) {
+      structureDescriptions.set(String(description), structure)
+      const klass = byName.get(structure)
+      if (!klass) throw new Error(`missing class ${structure}`)
+      mappedFeatures += 1
+      observedSymbolClasses.set(code, new Set([...(observedSymbolClasses.get(code) ?? []), structure]))
+      rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass, 0))
+    } else {
+      // 530.1 Borera courts and ruined lines (e.g. 530.0 Ruine on Bugeat) match no class.
+      unmappedFeatures += 1
+    }
+    continue
+  }
   const entry = symbolSubclasses.get(`${code}.${sub}`) ?? symbolClasses.get(code)
   const klass = entry ? byName.get(entry.name) : null
   if (!klass) {
@@ -972,7 +1002,21 @@ const legend = {
   lineWidths: sortedObject(lineWidthEntries),
   symbolSubclasses: Object.fromEntries([...symbolSubclasses].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([key, entry]) => [key, entry.name])),
   symbolDescriptions: Object.fromEntries([...wallFenceDescriptions].sort(([a], [b]) => a.localeCompare(b))),
+  structureDescriptions: sortedObject(structureDescriptions),
+  structureClasses: 'codes 526-530 are resolved from the symbol description (batiment/building/construction -> building, habitat/settlement -> settlement, parking -> parking); unmatched 526-530 features (Borera courts, ruins) stay unmapped',
 }
+const excludedAll = new Set([
+  ...meridianDetection.featureIndices,
+  ...legendDetection.featureIndices,
+  ...panelDetection.featureIndices,
+])
+// Feature IDs (not indices) of the map furniture excluded from the raster, so the bundle
+// builder can drop the same objects from vectors/objects.geojson.
+const excludedFeatureIds = [...excludedAll]
+  .map((featureIndex) => collection.features[featureIndex]?.id)
+  .filter((id) => Number.isInteger(id))
+  .sort((a, b) => a - b)
+
 const metadata = {
   source: path.basename(mapDir),
   width, height, resolution,
@@ -986,6 +1030,7 @@ const metadata = {
   mappedFeatures,
   unmappedFeatures,
   excludedFeatures: collection.features.length - mappedFeatures - unmappedFeatures,
+  excludedFeatureIds,
   excludedMeridianFeatures: meridianDetection.excludedFeatures,
   excludedMeridianFragments: meridianDetection.fragmentFeatures.length,
   meridianCandidates: meridianDetection.candidateFeatures,
