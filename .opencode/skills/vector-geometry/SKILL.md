@@ -37,25 +37,32 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   0.15 m walls); clipped segments shorter than 1 m are dropped. Ribbons are resampled every
   3 m, every width gets `ceil(width / 2.5)` lanes, and miter normals are limited to 1.5x.
   Lifts are 0.14 m major roads, 0.13 roads, 0.12 vehicle tracks/railways, 0.11 paths,
-  0.10 footpaths, 0.05 streams, 0.045 intermittent streams, 0.08 water. Walls, fences and
-  ruins are resampled every 2.5 m into slabs (base embeds 0.6 m below the lowest local
-  ground, top is 0.55–2.4 m above the highest). Buildings are clipped, re-wound to
-  **negative signed area** in (x, z), extruded from `min ground - 0.8 m` to
-  `max ground + 3.2 m` with a flat roof. Water rings are simplified (0.25 m) then
-  `RefineDraped` adaptively midpoint-subdivides triangles (red-green, no T-junctions) until
-  the ground deviates at most 0.05 m from the linear drape, capped at 8 passes; all water
-  vertices get an up normal so the sheet reads flat. `Triangulate` picks the best-shaped
-  ear rather than the first to avoid long slivers. `AddWater` and `AddBuilding` only use the
-  outer ring; polygon holes (pond islands, courtyards) are not cut out yet.
+  0.10 footpaths, 0.07 streams and intermittent streams, 0.10 water. A straight 3 m span
+  across a convex heightmap crease dips under the ground (by up to ~0.5 m in steep terrain)
+  and cuts a ribbon into gaps, so ribbon strips are then refined with the same
+  `RefineDraped` red-green midpoint subdivision as water: tolerance 0.02 m, capped at 8
+  passes, and every lift is kept well above the tolerance so the worst remaining deviation
+  stays above the ground. Walls, fences and ruins are resampled every 2.5 m into slabs (base
+  embeds 0.6 m below the lowest local ground, top is 0.55–2.4 m above the highest).
+  Buildings are clipped, re-wound to **negative signed area** in (x, z), extruded from
+  `min ground - 0.8 m` to `max ground + 3.2 m` with a flat roof. Water rings are simplified
+  (0.25 m) then `RefineDraped` adaptively midpoint-subdivides triangles (red-green, no
+  T-junctions) until the ground deviates at most 0.05 m from the linear drape, capped at 14
+  passes (large Bugeat lakes need more than 8 to converge); all water vertices get an up
+  normal so the sheet reads flat. `Triangulate` picks the best-shaped ear rather than the
+  first to avoid long slivers. `AddWater` and `AddBuilding` only use the outer ring;
+  polygon holes (pond islands, courtyards) are not cut out yet.
 - **Winding (the trap):** Unity front faces are **clockwise when viewed from the front**.
   In the (x, z) plane with x right and z up on screen, positive signed area is
   counter-clockwise seen from above, so it faces **down** and is invisible from the sky.
   Upward-facing triangles must have negative signed area; use `MeshBuffer.UpwardTriangle`
   rather than raw `Triangle` for draped or flat surfaces. It also flips folded quads at
   tight ribbon bends instead of leaving back-facing holes. Building wall quads are
-  outward-facing only when the ring is negative orientation. Skip zero-area triangles;
-  `MeshBuffer.Compact` removes the orphan vertices so `RecalculateNormals` never produces
-  zero normals that fail verification.
+  outward-facing only when the ring is negative orientation. Skip zero-area triangles and
+  near-vertical slivers (3D normal y < 0.15, created by refinement along folded bends): they
+  carry no visible surface and fail verification as sideways normals. `MeshBuffer.Compact`
+  removes the orphan vertices so `RecalculateNormals` never produces zero normals that fail
+  verification.
 - **Verification:** `ProjectSetup.VerifyScene` opens the scene for the bundle via
   `BundleImporter.ScenePathFor(bundle)` (there can be several generated scenes), then
   `VerifyVectors` checks each layer's child, mesh/summary match, URP/Lit material, bounds
@@ -65,9 +72,15 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   normals. Run batch `ImportAndVerify` with `VIRTUALO_BUNDLE` set, Unity **closed**, `-quit`
   and preferably `-nographics` (without `-quit` a successful batch stays open forever;
   failed methods abort and exit 1). Current baselines: Bugeat Nord 117/2,347 features in 11
-  layers, 78,074 vertices; Can Camps 1,653/8,013 features in 16 layers, 311,290 vertices.
+  layers, 98,269 vertices; Can Camps 1,653/8,013 features in 16 layers, 621,624 vertices.
   For a visual check, render a camera to a temporary PNG in a batch run without
-  `-nographics` (the temporary editor script must not be committed).
+  `-nographics` (the temporary editor script must not be committed). To check terrain
+  poke-through numerically, raycast down onto the `TerrainCollider` (`Physics.Raycast` after
+  `Physics.SyncTransforms`) at every upward-layer triangle's vertices, edge midpoints and
+  centroid and count samples with `ground - p.y > 0.005 m`; `terrain.SampleHeight` matched
+  the collider to <1 mm across the map. Both maps report 0 buried samples since the ribbon
+  refinement landed (before: Can Camps intermittent streams 1.03% buried / 0.44 m deep,
+  footpaths 0.50%, roads 0.34%, Bugeat water 0.046% / 0.18 m deep).
 - **Generated settings:** `BundleImporter` rewrites the tracked
   `ProjectSettings/EditorBuildSettings.asset` to the imported scene; do not commit that
   change unless the task is about build settings. `Assets/VirtualO/Generated/` is

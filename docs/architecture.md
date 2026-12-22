@@ -184,11 +184,12 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    shoreline lines (`301.1`/`309.1`) and marsh fills (`310`/`311`) are not meshed yet, and
    polygon holes (pond islands, building courtyards) are not cut out yet. Line parts are
    cleaned before meshing (tiny grid scribbles dropped, out-and-back spikes removed, RDP
-   simplification, dropped clipped stubs, lane subdivision and 1.5x miter cap); water rings
-   are simplified, adaptively subdivided to stay within 0.05 m of the ground, and lit with
-   an up normal so no DTM facets or slivers show. Bugeat Nord draws 117 of 2,347 features in
-   11 layers (78,074 vertices); Can Camps draws 1,653 of 8,013 features in 16 layers
-   (311,290 vertices).
+   simplification, dropped clipped stubs, lane subdivision and 1.5x miter cap). Ribbon strips
+   and water rings are adaptively red-green subdivided so they follow the ground within a
+   tolerance (ribbons 0.02 m, water 0.05 m) while staying above the lift; water is lit with
+   an up normal so no DTM facets or slivers show, and near-vertical sliver triangles are
+   dropped. Bugeat Nord draws 117 of 2,347 features in 11 layers (98,269 vertices); Can
+   Camps draws 1,653 of 8,013 features in 16 layers (621,624 vertices).
 5. The player is a `CharacterController` whose speed and passability depend on the class
    under the player; the spawn picks a classified, walkable cell (runnable forest today).
 

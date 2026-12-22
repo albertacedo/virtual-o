@@ -31,8 +31,10 @@ namespace VirtualO.EditorTools
         const float MinimumLineLength = 1f;
         const float MaxMiterFactor = 1.5f;
         const float WaterTolerance = 0.05f;
-        const int WaterMaxPasses = 8;
+        const int WaterMaxPasses = 14;
         const float WaterSimplify = 0.25f;
+        const float RibbonTolerance = 0.02f;
+        const int RibbonMaxPasses = 8;
         const float BuildingWallHeight = 3.2f;
         const float BuildingBaseEmbed = 0.8f;
         const float WallBaseEmbed = 0.6f;
@@ -103,9 +105,9 @@ namespace VirtualO.EditorTools
             new LayerSpec(Layer.Paths, "paths", LayerMode.Ribbon, new Color32(174, 143, 99, 255), 0.05f, width: 3f, lift: 0.11f),
             new LayerSpec(Layer.Footpaths, "footpaths", LayerMode.Ribbon, new Color32(156, 127, 90, 255), 0.05f, width: 2.5f, lift: 0.10f),
             new LayerSpec(Layer.Railways, "railways", LayerMode.Ribbon, new Color32(74, 78, 84, 255), 0.1f, width: 3f, lift: 0.12f),
-            new LayerSpec(Layer.Streams, "streams", LayerMode.Ribbon, new Color32(63, 155, 201, 255), 0.35f, width: 2f, lift: 0.05f),
-            new LayerSpec(Layer.IntermittentStreams, "intermittent-streams", LayerMode.Ribbon, new Color32(107, 183, 220, 255), 0.3f, width: 1.4f, lift: 0.045f),
-            new LayerSpec(Layer.Water, "water", LayerMode.Water, new Color32(71, 169, 209, 255), 0.5f, lift: 0.08f),
+            new LayerSpec(Layer.Streams, "streams", LayerMode.Ribbon, new Color32(63, 155, 201, 255), 0.35f, width: 2f, lift: 0.07f),
+            new LayerSpec(Layer.IntermittentStreams, "intermittent-streams", LayerMode.Ribbon, new Color32(107, 183, 220, 255), 0.3f, width: 1.4f, lift: 0.07f),
+            new LayerSpec(Layer.Water, "water", LayerMode.Water, new Color32(71, 169, 209, 255), 0.5f, lift: 0.10f),
             new LayerSpec(Layer.Walls, "walls", LayerMode.Wall, new Color32(142, 132, 120, 255), thickness: 0.5f, height: 1.15f, castsShadows: true),
             new LayerSpec(Layer.HighWalls, "high-walls", LayerMode.Wall, new Color32(95, 84, 74, 255), thickness: 0.7f, height: 2.4f, castsShadows: true),
             new LayerSpec(Layer.Fences, "fences", LayerMode.Wall, new Color32(143, 114, 75, 255), thickness: 0.25f, height: 1.2f, castsShadows: true),
@@ -165,15 +167,23 @@ namespace VirtualO.EditorTools
             /// Emits a surface triangle whose front faces +Y, flipping the winding when the
             /// three vertices end up counter-clockwise seen from above. Tight bends in a
             /// ribbon can fold a quad over itself; turning the folded triangle back up keeps
-            /// the layer visible instead of leaving a hole.
+            /// the layer visible instead of leaving a hole. Near-vertical slivers (zero or
+            /// tiny plan area relative to their 3D span) are dropped: they carry no visible
+            /// surface and their computed normals read as sideways shards.
             /// </summary>
             public void UpwardTriangle(int a, int b, int c)
             {
                 var pa = Vertices[a];
                 var pb = Vertices[b];
                 var pc = Vertices[c];
-                var area2 = (pb.x - pa.x) * (pc.z - pa.z) - (pb.z - pa.z) * (pc.x - pa.x);
+                var ab = pb - pa;
+                var ac = pc - pa;
+                var area2 = ab.x * ac.z - ab.z * ac.x;
                 if (Mathf.Abs(area2) < 1e-8f) return;
+                var crossX = ab.y * ac.z - ab.z * ac.y;
+                var crossZ = ab.x * ac.y - ab.y * ac.x;
+                var magnitude = Mathf.Sqrt(crossX * crossX + area2 * area2 + crossZ * crossZ);
+                if (magnitude < 1e-12f || Mathf.Abs(area2) < 0.15f * magnitude) return;
                 if (area2 > 0f)
                 {
                     var swap = b;
@@ -397,7 +407,7 @@ namespace VirtualO.EditorTools
 
                     var lanes = Mathf.Max(1, Mathf.CeilToInt(width / 2.5f));
                     var row = lanes + 1;
-                    var first = buffer.Vertices.Count;
+                    var positions = new List<Vector2>(stations * row);
                     for (var s = 0; s < stations; s++)
                     {
                         for (var k = 0; k < row; k++)
@@ -406,10 +416,15 @@ namespace VirtualO.EditorTools
                             var p = points[s] + normals[s] * across;
                             p.x = Mathf.Clamp(p.x, mapRect.xMin, mapRect.xMax);
                             p.y = Mathf.Clamp(p.y, mapRect.yMin, mapRect.yMax);
-                            buffer.Add(new Vector3(p.x, ground(p.x, p.y) + lift, p.y));
+                            positions.Add(p);
                         }
                     }
 
+                    // A straight 3 m span across a convex crease of the heightmap dips under
+                    // the ground (up to half a metre in steep terrain), which cuts the ribbon
+                    // into visible gaps. Refine only spans whose midpoint deviates more than
+                    // the tolerance, keeping the lift larger than the worst remaining deviation.
+                    var triangles = new List<int>();
                     var segments = closed ? stations : stations - 1;
                     for (var s = 0; s < segments; s++)
                     {
@@ -417,16 +432,21 @@ namespace VirtualO.EditorTools
                         var j = (s + 1) % stations;
                         for (var k = 0; k < lanes; k++)
                         {
-                            var a = first + i * row + k;
+                            var a = i * row + k;
                             var b = a + 1;
-                            var c = first + j * row + k;
+                            var c = j * row + k;
                             var d = c + 1;
-                            // Clockwise in x/z seen from above keeps the ribbon facing +Y;
-                            // UpwardTriangle repairs a quad folded by a tight bend.
-                            buffer.UpwardTriangle(a, c, b);
-                            buffer.UpwardTriangle(b, c, d);
+                            triangles.Add(a); triangles.Add(c); triangles.Add(b);
+                            triangles.Add(b); triangles.Add(c); triangles.Add(d);
                         }
                     }
+                    RefineDraped(positions, triangles, RibbonTolerance, ground, RibbonMaxPasses);
+
+                    var first = buffer.Vertices.Count;
+                    foreach (var p in positions)
+                        buffer.Add(new Vector3(p.x, ground(p.x, p.y) + lift, p.y));
+                    for (var index = 0; index + 2 < triangles.Count; index += 3)
+                        buffer.UpwardTriangle(first + triangles[index], first + triangles[index + 1], first + triangles[index + 2]);
                 }
             }
         }
@@ -451,7 +471,7 @@ namespace VirtualO.EditorTools
             // from linear by more than WaterTolerance, so flat water keeps a light mesh
             // and the lift stays larger than the worst interpolation error.
             var positions = new List<Vector2>(ring);
-            RefineDraped(positions, triangles, WaterTolerance, ground);
+            RefineDraped(positions, triangles, WaterTolerance, ground, WaterMaxPasses);
 
             var first = buffer.Vertices.Count;
             foreach (var p in positions)
@@ -1017,11 +1037,13 @@ namespace VirtualO.EditorTools
         /// then splits each triangle according to its marked edges (red-green refinement),
         /// so neighbouring triangles never leave a T-junction or crack. Stops when the
         /// terrain is within tolerance of the draped surface, or after
-        /// <see cref="WaterMaxPasses"/> passes. Used to drape water polygons closely enough
-        /// that the terrain does not poke through, without refining flat areas.
+        /// <paramref name="maxPasses"/> passes. Used to drape both water polygons and ribbon
+        /// strips closely enough that the terrain does not poke through, without refining
+        /// flat areas. The caller keeps its lift larger than the tolerance so the worst
+        /// remaining deviation still stays above the ground.
         /// </summary>
         static void RefineDraped(List<Vector2> positions, List<int> triangles, float tolerance,
-            Func<float, float, float> ground)
+            Func<float, float, float> ground, int maxPasses)
         {
             var heights = new List<float>(positions.Count);
             foreach (var p in positions) heights.Add(ground(p.x, p.y));
@@ -1030,7 +1052,7 @@ namespace VirtualO.EditorTools
             var midpointCache = new Dictionary<long, int>();
             var refined = new List<int>(triangles.Count * 2);
 
-            for (var pass = 0; pass < WaterMaxPasses; pass++)
+            for (var pass = 0; pass < maxPasses; pass++)
             {
                 marked.Clear();
                 edgeMidGround.Clear();
