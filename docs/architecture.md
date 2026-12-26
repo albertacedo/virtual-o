@@ -92,10 +92,14 @@ line steps diagonally from cell to cell and a walker drops out of it at every be
 grids share the same extent and origin, and the class cell size must divide the DTM cell
 size, so the crop is exact in both. Lines are burnt with their ISOM stroke width (3 m
 footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall, 2 m fence) and diagonal steps
-are bridged so a line is 4-connected. **Area fills paint first and line symbols paint over
-every area fill**, so a road, path or stream is not erased by a forbidden area, building,
-settlement or parking polygon; between two lines the narrower stroke wins, then higher
-class priority, then the later OCAD feature. OCAD also stores one elongated corridor as
+are bridged so a line is 4-connected. **Higher class priority wins every overlap**:
+forbidden areas sit above everything, then major roads, roads, railways, vehicle tracks,
+larger paths and smaller footpaths; rivers are below those corridors. Stroke width breaks
+ties within a class, then the later OCAD feature. Unity vector lifts follow the same
+top-to-bottom order, with forbidden-area polygons above every road/path/river layer. The
+ground-colour texture gets a small separable Gaussian blend (radius 2 class cells), so
+material boundaries fade over a few metres; gameplay still samples the untouched, sharp
+class raster. OCAD also stores one elongated corridor as
 several separate objects with metre-scale endpoint gaps; the shared
 `tools/lib/line-continuity.mjs` bridge extends collinear same-family endpoints across
 0.5–20 m (watercourses `305–308`) or 0.5–15 m (transport `501–509`, `516`) gaps and snaps
@@ -178,7 +182,9 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    from `terrain/classes.bin` and the legend colours, at the **class grid** resolution
    (2640 × 3190 px at 1 m for Can Camps, sampled with the same `ClassAt` the walker uses),
    so the ground reads as the rasterised terrain classes instead of the OCAD photo and the
-   paths stay continuous. The drape still covers the whole OCAD sheet; the heightmap,
+    paths stay continuous. A 5-tap separable Gaussian smooths display colours across class
+    boundaries without changing `classes.bin` or gameplay lookups. The drape still covers
+    the whole OCAD sheet; the heightmap,
    class raster and vectors are cropped to the map content. The R8 `classes` texture is
    sampled by `BundleWorld` for gameplay lookups at the same 1 m cells; movement speed and
    blocking come from `TerrainClassRules`, never from ground colours.
@@ -188,7 +194,7 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    URP/Lit material per non-empty layer under the generated map folder. The style table
    lives in the Unity importer, so the bundle format is unchanged. Layers are
    terrain-following ribbons for roads, paths, vehicle tracks, railways and streams; flat
-   polygons for water areas; extruded slabs for walls, fences and ruins; and extruded
+   polygons for water and forbidden areas; extruded slabs for walls, fences and ruins; and extruded
    buildings with flat roofs. Geometry is **visual only** (no colliders): blocking and
    speed still come from the class raster. Trees, cliffs and point symbols, rides (`509`),
    shoreline lines (`301.1`/`309.1`) and marsh fills (`310`/`311`) are not meshed yet, and

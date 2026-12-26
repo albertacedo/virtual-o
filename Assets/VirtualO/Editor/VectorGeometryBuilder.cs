@@ -51,6 +51,7 @@ namespace VirtualO.EditorTools
             Streams,
             IntermittentStreams,
             Water,
+            ForbiddenAreas,
             Walls,
             HighWalls,
             Fences,
@@ -63,7 +64,7 @@ namespace VirtualO.EditorTools
         enum LayerMode
         {
             Ribbon,
-            Water,
+            Area,
             Wall,
             Building,
         }
@@ -97,20 +98,23 @@ namespace VirtualO.EditorTools
             }
         }
 
-        // Lifts rise as strokes get narrower, mirroring the class raster: a stream or path
-        // crosses over a wider track or road instead of disappearing under it, so neither
-        // line is cut at a crossing. Same-width layers break ties by class priority.
+        // Lifts follow the class-raster overlap order from top to bottom: forbidden areas
+        // sit above everything, then major roads, roads, railways, vehicle tracks, paths,
+        // footpaths and streams, with water areas at the bottom. Wider/higher-priority
+        // layers cross over narrower/lower ones instead of disappearing under them.
+        // The array order matches the Layer enum so specs can be indexed by layer.
         static readonly LayerSpec[] Specs =
         {
-            new LayerSpec(Layer.MajorRoads, "major-roads", LayerMode.Ribbon, new Color32(48, 48, 50, 255), 0.1f, width: 8f, lift: 0.13f),
-            new LayerSpec(Layer.Roads, "roads", LayerMode.Ribbon, new Color32(82, 82, 84, 255), 0.1f, width: 5f, lift: 0.14f),
-            new LayerSpec(Layer.Railways, "railways", LayerMode.Ribbon, new Color32(74, 78, 84, 255), 0.1f, width: 3f, lift: 0.139f),
-            new LayerSpec(Layer.VehicleTracks, "vehicle-tracks", LayerMode.Ribbon, new Color32(139, 116, 80, 255), 0.05f, width: 4f, lift: 0.145f),
-            new LayerSpec(Layer.Paths, "paths", LayerMode.Ribbon, new Color32(174, 143, 99, 255), 0.05f, width: 3f, lift: 0.15f),
-            new LayerSpec(Layer.Footpaths, "footpaths", LayerMode.Ribbon, new Color32(156, 127, 90, 255), 0.05f, width: 2.5f, lift: 0.155f),
-            new LayerSpec(Layer.Streams, "streams", LayerMode.Ribbon, new Color32(63, 155, 201, 255), 0.35f, width: 2f, lift: 0.17f),
-            new LayerSpec(Layer.IntermittentStreams, "intermittent-streams", LayerMode.Ribbon, new Color32(107, 183, 220, 255), 0.3f, width: 1.4f, lift: 0.17f),
-            new LayerSpec(Layer.Water, "water", LayerMode.Water, new Color32(71, 169, 209, 255), 0.5f, lift: 0.10f),
+            new LayerSpec(Layer.MajorRoads, "major-roads", LayerMode.Ribbon, new Color32(48, 48, 50, 255), 0.1f, width: 8f, lift: 0.18f),
+            new LayerSpec(Layer.Roads, "roads", LayerMode.Ribbon, new Color32(82, 82, 84, 255), 0.1f, width: 5f, lift: 0.17f),
+            new LayerSpec(Layer.VehicleTracks, "vehicle-tracks", LayerMode.Ribbon, new Color32(139, 116, 80, 255), 0.05f, width: 4f, lift: 0.15f),
+            new LayerSpec(Layer.Paths, "paths", LayerMode.Ribbon, new Color32(174, 143, 99, 255), 0.05f, width: 3f, lift: 0.14f),
+            new LayerSpec(Layer.Footpaths, "footpaths", LayerMode.Ribbon, new Color32(156, 127, 90, 255), 0.05f, width: 2.5f, lift: 0.13f),
+            new LayerSpec(Layer.Railways, "railways", LayerMode.Ribbon, new Color32(74, 78, 84, 255), 0.1f, width: 3f, lift: 0.16f),
+            new LayerSpec(Layer.Streams, "streams", LayerMode.Ribbon, new Color32(63, 155, 201, 255), 0.35f, width: 2f, lift: 0.12f),
+            new LayerSpec(Layer.IntermittentStreams, "intermittent-streams", LayerMode.Ribbon, new Color32(107, 183, 220, 255), 0.3f, width: 1.4f, lift: 0.11f),
+            new LayerSpec(Layer.Water, "water", LayerMode.Area, new Color32(71, 169, 209, 255), 0.5f, lift: 0.10f),
+            new LayerSpec(Layer.ForbiddenAreas, "forbidden-areas", LayerMode.Area, new Color32(211, 66, 66, 255), 0.05f, lift: 0.20f),
             new LayerSpec(Layer.Walls, "walls", LayerMode.Wall, new Color32(142, 132, 120, 255), thickness: 0.5f, height: 1.15f, castsShadows: true),
             new LayerSpec(Layer.HighWalls, "high-walls", LayerMode.Wall, new Color32(95, 84, 74, 255), thickness: 0.7f, height: 2.4f, castsShadows: true),
             new LayerSpec(Layer.Fences, "fences", LayerMode.Wall, new Color32(143, 114, 75, 255), thickness: 0.25f, height: 1.2f, castsShadows: true),
@@ -249,8 +253,8 @@ namespace VirtualO.EditorTools
                 {
                     if (spec.Mode == LayerMode.Ribbon)
                         AddRibbon(buffer, feature, spec.Width, spec.Lift, mapRect, ground);
-                    else if (spec.Mode == LayerMode.Water)
-                        AddWater(buffer, feature, spec.Lift, mapRect, ground);
+                    else if (spec.Mode == LayerMode.Area)
+                        AddDrapedArea(buffer, feature, spec.Lift, mapRect, ground);
                     else if (spec.Mode == LayerMode.Wall)
                         AddWall(buffer, feature, spec.Thickness, spec.Height, spec.Layer == Layer.Walls || spec.Layer == Layer.Fences, mapRect, ground);
                 }
@@ -271,6 +275,7 @@ namespace VirtualO.EditorTools
             if (feature.Shape == VectorShape.Area)
             {
                 if (feature.Code == 301 || feature.Code == 302) return Layer.Water;
+                if (feature.Code == 607) return Layer.ForbiddenAreas;
                 if (IsBuilding(feature.Code, feature.Sub, feature.Description)) return Layer.BuildingWalls;
                 return null;
             }
@@ -339,11 +344,12 @@ namespace VirtualO.EditorTools
             return false;
         }
 
-        // A water surface should read as one flat sheet. Drape triangles follow the DTM
-        // slope, so their computed normals show faint diagonal facets across a lake, and
-        // shoreline needle triangles can swing almost sideways into dark shards. Give the
-        // whole layer an up normal; the geometry still hugs the ground.
-        static void SetWaterNormalsUp(Mesh mesh)
+        // A flat draped surface should read as one sheet. Drape triangles follow the DTM
+        // slope, so their computed normals show faint diagonal facets across a lake or
+        // forbidden area, and shoreline needle triangles can swing almost sideways into
+        // dark shards. Give the whole layer an up normal; the geometry still hugs the
+        // ground.
+        static void SetFlatNormalsUp(Mesh mesh)
         {
             var normals = new Vector3[mesh.vertexCount];
             for (var i = 0; i < normals.Length; i++) normals[i] = Vector3.up;
@@ -360,7 +366,7 @@ namespace VirtualO.EditorTools
             mesh.SetVertices(buffer.Vertices);
             mesh.SetTriangles(buffer.Triangles, 0);
             mesh.RecalculateNormals();
-            if (spec.Mode == LayerMode.Water) SetWaterNormalsUp(mesh);
+            if (spec.Mode == LayerMode.Area) SetFlatNormalsUp(mesh);
             mesh.RecalculateBounds();
             AssetDatabase.CreateAsset(mesh, $"{folder}/vectors-{spec.Name}.asset");
 
@@ -454,9 +460,9 @@ namespace VirtualO.EditorTools
             }
         }
 
-        // ---------- water areas ----------
+        // ---------- flat draped areas (water, forbidden areas) ----------
 
-        static void AddWater(MeshBuffer buffer, VectorFeature feature, float lift, Rect mapRect, Func<float, float, float> ground)
+        static void AddDrapedArea(MeshBuffer buffer, VectorFeature feature, float lift, Rect mapRect, Func<float, float, float> ground)
         {
             if (feature.Parts.Count == 0) return;
             // Only the outer ring is filled; holes (islands in a pond) are not cut out yet.
@@ -468,10 +474,10 @@ namespace VirtualO.EditorTools
             var triangles = Triangulate(ring);
             if (triangles.Count == 0) return;
 
-            // Draped water triangles need enough interior vertices to stay above the
+            // Draped area triangles need enough interior vertices to stay above the
             // terrain: a ring-only triangulation bridges across the basin and terrain
             // pokes through the surface. Refine only triangles whose height deviates
-            // from linear by more than WaterTolerance, so flat water keeps a light mesh
+            // from linear by more than WaterTolerance, so flat areas keep a light mesh
             // and the lift stays larger than the worst interpolation error.
             var positions = new List<Vector2>(ring);
             RefineDraped(positions, triangles, WaterTolerance, ground, WaterMaxPasses);

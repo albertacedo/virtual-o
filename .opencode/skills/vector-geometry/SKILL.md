@@ -37,10 +37,11 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   below −0.9, or below −0.75 with a leg under 5 m), and RDP micro-zigzags (0.25 m ribbons,
   0.15 m walls); clipped segments shorter than 1 m are dropped. Ribbons are resampled every
   3 m, every width gets `ceil(width / 2.5)` lanes, and miter normals are limited to 1.5x.
-  Lifts rise as strokes get narrower, mirroring the class raster: major roads 0.13 m, roads
-  0.14 m, railways 0.139 m, vehicle tracks 0.145 m, paths 0.15 m, footpaths 0.155 m, streams
-  and intermittent streams 0.17 m, water 0.10 m. A stream or path crosses over a wider road
-  or track instead of disappearing under it. A straight 3 m span
+  Lifts follow the class-raster top-to-bottom overlap order: forbidden areas 0.20 m, major
+  roads 0.18 m, roads 0.17 m, railways 0.16 m, vehicle tracks 0.15 m, paths 0.14 m,
+  footpaths 0.13 m, streams 0.12 m, intermittent streams 0.11 m and water areas 0.10 m.
+  Higher-priority layers cross over lower-priority ones instead of disappearing underneath.
+  A straight 3 m span
   across a convex heightmap crease dips under the ground (by up to ~0.5 m in steep terrain)
   and cuts a ribbon into gaps, so ribbon strips are then refined with the same
   `RefineDraped` red-green midpoint subdivision as water: tolerance 0.02 m, capped at 8

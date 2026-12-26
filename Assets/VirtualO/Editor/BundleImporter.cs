@@ -88,10 +88,61 @@ namespace VirtualO.EditorTools
                     pixels[row * width + column] = bundle.ClassColors[bundle.ClassAt(new Vector3((float)easting, 0f, (float)northing))];
                 }
             }
+            SmoothGroundColors(pixels, width, height);
             texture.SetPixels32(pixels);
             texture.Apply(true, false);
             AssetDatabase.CreateAsset(texture, $"{folder}/classes-color.asset");
             return texture;
+        }
+
+        static readonly int[] GroundBlendWeights = { 14, 62, 104, 62, 14 };
+
+        /// <summary>
+        /// Blends the flat class colours with a separable 5-tap Gaussian (radius 2 cells,
+        /// sigma about 1 m). The image stays as wide as the map, but a material boundary
+        /// or a path/road/stream crossing fades over a few metres instead of stepping at
+        /// a single pixel edge. The R8 class texture used for gameplay is not touched.
+        /// </summary>
+        static void SmoothGroundColors(Color32[] pixels, int width, int height)
+        {
+            var horizontal = new Color32[pixels.Length];
+            for (var row = 0; row < height; row++)
+            {
+                var offset = row * width;
+                for (var column = 0; column < width; column++)
+                {
+                    var r = 0;
+                    var g = 0;
+                    var b = 0;
+                    for (var k = -2; k <= 2; k++)
+                    {
+                        var sample = pixels[offset + Mathf.Clamp(column + k, 0, width - 1)];
+                        var weight = GroundBlendWeights[k + 2];
+                        r += sample.r * weight;
+                        g += sample.g * weight;
+                        b += sample.b * weight;
+                    }
+                    horizontal[offset + column] = new Color32((byte)((r + 128) >> 8), (byte)((g + 128) >> 8), (byte)((b + 128) >> 8), 255);
+                }
+            }
+            for (var row = 0; row < height; row++)
+            {
+                for (var column = 0; column < width; column++)
+                {
+                    var r = 0;
+                    var g = 0;
+                    var b = 0;
+                    for (var k = -2; k <= 2; k++)
+                    {
+                        var sample = horizontal[Mathf.Clamp(row + k, 0, height - 1) * width + column];
+                        var weight = GroundBlendWeights[k + 2];
+                        r += sample.r * weight;
+                        g += sample.g * weight;
+                        b += sample.b * weight;
+                    }
+                    pixels[row * width + column] = new Color32((byte)((r + 128) >> 8), (byte)((g + 128) >> 8), (byte)((b + 128) >> 8), 255);
+                }
+            }
         }
 
         static Texture2D CreateClassTexture(MapBundle bundle, string folder)

@@ -25,11 +25,12 @@ if (!Number.isInteger(dtm.width) || !Number.isInteger(dtm.height) || !(dtm.resol
   throw new Error('DTM metadata must contain integer width/height and a positive resolution')
 }
 
-// IDs are stable bundle values. Within a layer the priority resolves overlaps.
-// Areas paint first; line symbols paint over area fills so roads, paths and streams
-// are not erased by a forbidden area, building, parking or settlement polygon. Between
-// two lines the narrower stroke wins, so a 2 m stream or 3 m footpath stays continuous
-// where it crosses a wider track or road. The key encodes both rules in one number.
+// IDs are stable bundle values. Class priority resolves overlaps from top to bottom:
+// forbidden areas sit above everything, then major roads, roads, railways, vehicle
+// tracks, paths and footpaths, with water (lakes and streams) at the bottom of the
+// transport hierarchy but still above forest and open-land fills. Between two symbols
+// of the same class the wider line stroke wins (3 m paths over 2.5 m footpaths); equal
+// keys let the later OCAD feature win. The key encodes this order in one number.
 const classes = [
   { id: 0, name: 'unclassified', priority: 0, color: '#777777' },
   { id: 1, name: 'open_land', priority: 10, color: '#e7d88b' },
@@ -48,17 +49,17 @@ const classes = [
   { id: 14, name: 'passable_cliff', priority: 48, color: '#986c55' },
   { id: 15, name: 'impassable_cliff', priority: 50, color: '#4e3a35' },
   { id: 16, name: 'earth_bank', priority: 42, color: '#ad8051' },
-  { id: 17, name: 'major_road', priority: 70, color: '#393939' },
-  { id: 18, name: 'road', priority: 68, color: '#595959' },
-  { id: 19, name: 'vehicle_track', priority: 64, color: '#877451' },
-  { id: 20, name: 'footpath', priority: 62, color: '#987e62' },
+  { id: 17, name: 'major_road', priority: 90, color: '#393939' },
+  { id: 18, name: 'road', priority: 88, color: '#595959' },
+  { id: 19, name: 'vehicle_track', priority: 84, color: '#877451' },
+  { id: 20, name: 'footpath', priority: 82, color: '#987e62' },
   { id: 21, name: 'building', priority: 80, color: '#6d5964' },
   { id: 22, name: 'settlement', priority: 55, color: '#b78d9a' },
   { id: 23, name: 'parking', priority: 58, color: '#a3a3a3' },
   { id: 24, name: 'passable_wall', priority: 52, color: '#705a4c' },
   { id: 25, name: 'impassable_fence', priority: 54, color: '#563f38' },
-  { id: 26, name: 'forbidden_area', priority: 84, color: '#d34242' },
-  { id: 27, name: 'railway', priority: 66, color: '#3c5963' },
+  { id: 26, name: 'forbidden_area', priority: 100, color: '#d34242' },
+  { id: 27, name: 'railway', priority: 86, color: '#3c5963' },
   { id: 28, name: 'paved_surface', priority: 60, color: '#777777' },
   { id: 29, name: 'forest_runnable', priority: 23, color: '#f2f8ec' },
   { id: 30, name: 'passable_fence', priority: 53, color: '#7b6354' },
@@ -125,13 +126,14 @@ const north = dtm.extent.north
 const pixels = Buffer.alloc(width * height)
 const priorities = new Uint32Array(width * height)
 const coverage = new Uint8Array(width * height)
-const LINE_ORDER_BASE = 100000
-const MAX_LINE_STROKE_DECIMETRES = 255
+const LINE_ORDER_BASE = 1000
+const MAX_STROKE_TIEBREAK_DECIMETRES = 99
 
 function orderKey(klass, stroke, isLine) {
-  if (!isLine) return klass.priority
-  const width = Math.max(10, Math.min(MAX_LINE_STROKE_DECIMETRES, Math.round(stroke * 10)))
-  return LINE_ORDER_BASE + (MAX_LINE_STROKE_DECIMETRES - width) * 256 + klass.priority
+  const strokeTieBreak = isLine
+    ? Math.max(0, Math.min(MAX_STROKE_TIEBREAK_DECIMETRES, Math.round(stroke * 10)))
+    : 0
+  return klass.priority * LINE_ORDER_BASE + strokeTieBreak
 }
 
 function isLineGeometry(geometry) {
@@ -1026,9 +1028,9 @@ const sortedObject = (map) => Object.fromEntries([...map].sort(([a], [b]) => Num
 const legend = {
   formatVersion: 1,
   encoding: 'unsigned 8-bit class ID; row-major; rows north to south',
-  rasterization: 'polygon scanline fill first; lines sampled at less than half-cell intervals, burnt with their stroke width over area fills and bridged at diagonal steps so they stay 4-connected; elongated line endpoints bridged across small OCAD object gaps; points assigned to containing cell; repeated map meridians and cartouche panels excluded; thin unclassified slivers inside the map footprint filled with the neighbouring class; remaining white map areas filled as forest_runnable',
+  rasterization: 'polygon scanline fill and lines sampled at less than half-cell intervals, burnt with their stroke width and bridged at diagonal steps so they stay 4-connected; elongated line endpoints bridged across small OCAD object gaps; higher overlap key wins (forbidden areas > major roads > roads > railways > vehicle tracks > larger paths > smaller paths > rivers); points assigned to containing cell; repeated map meridians and cartouche panels excluded; thin unclassified slivers inside the map footprint filled with the neighbouring class; remaining white map areas filled as forest_runnable',
   defaultClass: 0,
-  overlapRule: 'area fills paint first; line symbols paint over every area fill; between lines the narrower stroke wins, then higher class priority, then the later OCAD feature',
+  overlapRule: 'forbidden areas paint over everything; otherwise higher class priority wins (major_road > road > railway > vehicle_track > footpath > building > ... > water), with the wider line stroke winning ties inside a class and the later OCAD feature breaking remaining ties',
   excludedMapGridLines: meridianDetection.method,
   excludedLegendAreas: 'exclude features outside the densest map-content region when they are spatially associated with an explicit legend title (e.g. Legend, Legenda, Llegenda, Légende, Leyenda)',
   excludedCartouchePanels: panelDetection.method,

@@ -51,11 +51,13 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
 - Polygons use a **scanline even-odd fill** and the white-forest closing a **separable
   sliding-window morphology**; both are O(cells), which is what keeps the 1 m sheet at a few
   seconds. Do not go back to point-in-polygon-per-cell or radius loops.
-- **Larger class priority wins overlaps between areas.** Area fills paint first and line
-  symbols (`LineString`/`MultiLineString`) paint over every area fill, so a forbidden area,
-  building, settlement or parking polygon never erases a road, path or stream. Between two
-  lines the narrower stroke wins, then higher class priority, then the later OCAD feature
-  (`orderKey` encodes this in the `priorities` array; `legend.json.overlapRule` records it).
+- **Higher class priority wins every overlap.** Forbidden areas sit above everything. The
+  transport order below them is major roads, roads, railways, vehicle tracks, larger paths,
+  smaller footpaths and rivers; ordinary terrain fills remain below those corridors according
+  to their class priority. Within a class, the wider line stroke wins, then the later OCAD
+  feature (`orderKey` encodes this in the `priorities` array; `legend.json.overlapRule`
+  records it). Do not make lines unconditionally paint over areas: that lets a path or river
+  overwrite a forbidden area.
 - **Elongated corridors are bridged before rasterising and before vector export.**
   `tools/lib/line-continuity.mjs` (`bridgeBrokenLines`) extends collinear same-family
   endpoints across 0.5–20 m gaps for watercourses (`305–308`) and 0.5–15 m for transport

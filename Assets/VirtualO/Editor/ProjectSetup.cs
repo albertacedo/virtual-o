@@ -207,7 +207,8 @@ namespace VirtualO.EditorTools
             var upward = new HashSet<string>
             {
                 "major-roads", "roads", "vehicle-tracks", "paths", "footpaths",
-                "railways", "streams", "intermittent-streams", "water", "building-roofs",
+                "railways", "streams", "intermittent-streams", "water", "forbidden-areas",
+                "building-roofs",
             };
             var horizontal = new HashSet<string>
             {
