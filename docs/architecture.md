@@ -44,8 +44,9 @@ documented in [Phase 0 handoff](phase0-handoff.md).
 | `tools/phase1/download-kartverket-dtm.mjs` | Requests one 1 km Kartverket WCS tile. |
 | `tools/phase1/prepare-dtm.mjs` | Parses tiled LZW and uncompressed strip GeoTIFF, and ArcGrid, into `heightmap.bin`, `heightmap.pgm` and `metadata.json`. |
 | `tools/phase1/align-to-dtm.mjs` | Fits a similarity transform (translation, uniform scale, rotation) by minimising the DTM elevation spread along contours and maximising the stream bank depth; writes a georeferencing config, a Markdown report and an optional comparison PNG. |
-| `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table, the ISOM stroke widths and the geometric filters (meridian grid, detached legend, cartouche panels, white-forest footprint); resolves wall/fence and building/settlement/parking codes from the symbol description; rasterises on its own class grid (`--cell-size`, default 1 m), writes `classes.bin`, `legend.json`, `metadata.json` (including `excludedFeatureIds`) and `map-area.bin`. |
-| `tools/phase1/build-bundle.mjs` | Validates CRS compatibility, grid alignment and DTM coverage, crops the heightmap (DTM grid), the class raster (class grid) and the vectors to the map content recorded by the rasteriser, drops the excluded map-furniture features from the vectors, then assembles `map.bundle` and its `manifest.json`. |
+| `tools/phase1/rasterize-classes.mjs` | Holds the symbol-to-class table, the ISOM stroke widths, the shared line-continuity bridge and the geometric filters (meridian grid, detached legend, cartouche panels, white-forest footprint); resolves wall/fence and building/settlement/parking codes from the symbol description; rasterises on its own class grid (`--cell-size`, default 1 m) with area fills painted before line symbols and narrower line strokes winning crossings, writes `classes.bin`, `legend.json`, `metadata.json` (including `excludedFeatureIds` and `lineContinuity`) and `map-area.bin`. |
+| `tools/lib/line-continuity.mjs` | Bridges small OCAD object gaps in elongated corridors (`305–308` watercourses, `501–509` and `516` transport lines): extends collinear same-family endpoints across 0.5–20 m / 0.5–15 m gaps and snaps endpoints onto another same-family segment within 8 m / 6 m. Shared by the class rasteriser and the bundle vector writer. |
+| `tools/phase1/build-bundle.mjs` | Validates CRS compatibility, grid alignment and DTM coverage, crops the heightmap (DTM grid), the class raster (class grid) and the vectors to the map content recorded by the rasteriser, drops the excluded map-furniture features from the vectors, applies the same `line-continuity` bridge to `vectors/objects.geojson`, then assembles `map.bundle` and its `manifest.json`. |
 | `tools/phase1/build-map.mjs` | Orchestrates the stages, resolves the placement method, runs the automatic alignment when requested or when a location hint is used, enforces the resume and reuse rules, and stops with an explanation when human input is missing. |
 
 ## Data
@@ -91,7 +92,16 @@ line steps diagonally from cell to cell and a walker drops out of it at every be
 grids share the same extent and origin, and the class cell size must divide the DTM cell
 size, so the crop is exact in both. Lines are burnt with their ISOM stroke width (3 m
 footpath, 5 m road, 8 m motorway, 2 m stream, 2.5 m wall, 2 m fence) and diagonal steps
-are bridged so a line is 4-connected. Walls and fences are split into passable and
+are bridged so a line is 4-connected. **Area fills paint first and line symbols paint over
+every area fill**, so a road, path or stream is not erased by a forbidden area, building,
+settlement or parking polygon; between two lines the narrower stroke wins, then higher
+class priority, then the later OCAD feature. OCAD also stores one elongated corridor as
+several separate objects with metre-scale endpoint gaps; the shared
+`tools/lib/line-continuity.mjs` bridge extends collinear same-family endpoints across
+0.5–20 m (watercourses `305–308`) or 0.5–15 m (transport `501–509`, `516`) gaps and snaps
+an endpoint within 8 m / 6 m onto another same-family segment before either the raster or
+the Unity vector writer consumes the geometry. `legend.json.overlapRule` and
+`metadata.json.lineContinuity` record the rules and counts. Walls and fences are split into passable and
 impassable classes (`passable_wall`, `passable_fence`, `impassable_wall`,
 `impassable_fence`) because the same code range numbers them differently between maps;
 the symbol description decides (`Mur de pierre`, `Clôture`, `Stone wall`, `Fence`,
@@ -184,12 +194,17 @@ Editor tool, `Virtual-O > Import map.bundle…`, and regenerates everything unde
    shoreline lines (`301.1`/`309.1`) and marsh fills (`310`/`311`) are not meshed yet, and
    polygon holes (pond islands, building courtyards) are not cut out yet. Line parts are
    cleaned before meshing (tiny grid scribbles dropped, out-and-back spikes removed, RDP
-   simplification, dropped clipped stubs, lane subdivision and 1.5x miter cap). Ribbon strips
+   simplification, dropped clipped stubs, lane subdivision and 1.5x miter cap) and already
+   bridged by `tools/lib/line-continuity.mjs` at bundle build time. Ribbon strips
    and water rings are adaptively red-green subdivided so they follow the ground within a
-   tolerance (ribbons 0.02 m, water 0.05 m) while staying above the lift; water is lit with
-   an up normal so no DTM facets or slivers show, and near-vertical sliver triangles are
-   dropped. Bugeat Nord draws 117 of 2,347 features in 11 layers (98,269 vertices); Can
-   Camps draws 1,653 of 8,013 features in 16 layers (621,624 vertices).
+   tolerance (ribbons 0.02 m, water 0.05 m) while staying above the lift. Lifts rise as
+   strokes get narrower (major roads 0.13 m, roads 0.14 m, railways 0.139 m, vehicle tracks
+   0.145 m, paths 0.15 m, footpaths 0.155 m, streams and intermittent streams 0.17 m, water
+   0.10 m), mirroring the class-raster rule so a stream or path crosses over a wider road or
+   track instead of disappearing under it; water is lit with an up normal so no DTM facets
+   or slivers show, and near-vertical sliver triangles are dropped. Bugeat Nord draws 117 of
+   2,347 features in 11 layers (98,539 vertices); Can Camps draws 1,653 of 8,013 features in
+   16 layers (631,070 vertices).
 5. The player is a `CharacterController` whose speed and passability depend on the class
    under the player; the spawn picks a classified, walkable cell (runnable forest today).
 

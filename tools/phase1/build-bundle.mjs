@@ -3,6 +3,7 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { bridgeBrokenLines } from '../lib/line-continuity.mjs'
 
 const [mapDirArg, dtmDirArg, bundleDirArg, classesDirArg] = process.argv.slice(2)
 if (!mapDirArg || !dtmDirArg || !bundleDirArg) {
@@ -171,22 +172,23 @@ function intersectsExtent(bounds, extent) {
 const excludedFeatureIds = new Set(classMetadata?.excludedFeatureIds ?? [])
 
 async function writeVectors(target) {
-  if (!crop && excludedFeatureIds.size === 0) {
-    await copy(path.join(mapDir, 'objects-georeferenced.geojson'), target)
-    return { total: null, kept: null, excluded: 0 }
-  }
   const collection = await readJson(path.join(mapDir, 'objects-georeferenced.geojson'))
   let excluded = 0
-  const features = collection.features.filter((feature) => {
+  const retained = collection.features.filter((feature) => {
     if (excludedFeatureIds.has(feature.id)) {
       excluded += 1
       return false
     }
-    return !crop || intersectsExtent(featureBounds(feature.geometry), bundleExtent)
+    return true
   })
+  // Bridge the same OCAD object gaps the class rasteriser bridges, so the Unity ribbons
+  // and the terrain class drape agree on which streams, paths and roads are continuous.
+  const bridged = bridgeBrokenLines(retained, excludedFeatureIds)
+  const features = bridged.features.filter((feature) =>
+    !crop || intersectsExtent(featureBounds(feature.geometry), bundleExtent))
   await fs.mkdir(path.dirname(target), { recursive: true })
   await fs.writeFile(target, `${JSON.stringify({ ...collection, features })}\n`)
-  return { total: collection.features.length, kept: features.length, excluded }
+  return { total: collection.features.length, kept: features.length, excluded, bridged: bridged.bridged }
 }
 
 await fs.rm(bundleDir, { recursive: true, force: true })
@@ -330,5 +332,6 @@ if (crop) console.log(`  cropped to map content: ${classCrop.width} x ${classCro
   `heightmap ${crop.width} x ${crop.height} at ${dtm.resolution} m`)
 if (vectors.total !== null) {
   console.log(`  vectors kept: ${vectors.kept}/${vectors.total}` +
-    (vectors.excluded ? ` (${vectors.excluded} map furniture features excluded)` : ''))
+    (vectors.excluded ? ` (${vectors.excluded} map furniture features excluded)` : '') +
+    (vectors.bridged ? `; bridged ${vectors.bridged} elongated line gaps` : ''))
 }

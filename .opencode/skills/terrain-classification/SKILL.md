@@ -16,7 +16,8 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
 - **Lines are burnt with their ISOM stroke width in metres** — 3 m footpath, 5 m road, 8 m
   motorway, 2 m stream, 2.5 m wall, 2 m fence, 4 m impassable cliff. OCAD reports `lineWidth` 0 for
   every feature, so the table lives in `mapCode(code, name, stroke)`. Without it a line is
-  one cell wide and a walker loses it.
+  one cell wide and a walker loses it. Use `burnGeometry(geometry, klass, stroke)` rather
+  than calling `burn` directly so the area/line ordering key is computed consistently.
 - **Walls and fences are not a single blocked class.** Bugeat numbers them 519–524 and Can
   Camps 520–525, so code `522` is a passable fence on one map and a high impassable wall on
   the other. `wallFenceClassName` reads the symbol description: `infranchissable`/`Haut`/
@@ -50,7 +51,18 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
 - Polygons use a **scanline even-odd fill** and the white-forest closing a **separable
   sliding-window morphology**; both are O(cells), which is what keeps the 1 m sheet at a few
   seconds. Do not go back to point-in-polygon-per-cell or radius loops.
-- Larger class priority wins overlaps. A cell stays `unclassified` unless a supported symbol
+- **Larger class priority wins overlaps between areas.** Area fills paint first and line
+  symbols (`LineString`/`MultiLineString`) paint over every area fill, so a forbidden area,
+  building, settlement or parking polygon never erases a road, path or stream. Between two
+  lines the narrower stroke wins, then higher class priority, then the later OCAD feature
+  (`orderKey` encodes this in the `priorities` array; `legend.json.overlapRule` records it).
+- **Elongated corridors are bridged before rasterising and before vector export.**
+  `tools/lib/line-continuity.mjs` (`bridgeBrokenLines`) extends collinear same-family
+  endpoints across 0.5–20 m gaps for watercourses (`305–308`) and 0.5–15 m for transport
+  lines (`501–509`, `516`), and snaps an endpoint within 8 m / 6 m onto another same-family
+  segment for T-junctions. It returns cloned geometries, preserving feature properties and
+  ids. `metadata.json.lineContinuity` records the bridged counts. Run it once on the shared
+  feature list; do not duplicate the rules in the rasteriser and bundle builder. A cell stays `unclassified` unless a supported symbol
   or the verified white-forest footprint assigns it a class.
 - Contour lines are not a terrain class; elevation comes from the DTM.
 - Long, nearly vertical lines are excluded only when at least five form a repeated x-spacing

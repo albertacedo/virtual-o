@@ -7,7 +7,8 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
 
 - **Contract:** `map.bundle` is still bundle version 2 and carries `manifest.vectors` =
   `vectors/objects.geojson` (source features in projected metres, cropped to the map
-  content, map furniture already removed by `build-bundle.mjs`). The style table lives in
+  content, map furniture already removed and elongated line gaps bridged by
+  `tools/lib/line-continuity.mjs` in `build-bundle.mjs`). The style table lives in
   Unity (`VectorGeometryBuilder.Specs`), not in the bundle, and the geometry is visual
   only: no colliders, no change to `TerrainClassRules` or `FirstPersonWalker`.
 - **Files:** `Assets/VirtualO/Runtime/MapBundle.cs` reads `VectorsFile` (`HasVectors`);
@@ -36,8 +37,10 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   below −0.9, or below −0.75 with a leg under 5 m), and RDP micro-zigzags (0.25 m ribbons,
   0.15 m walls); clipped segments shorter than 1 m are dropped. Ribbons are resampled every
   3 m, every width gets `ceil(width / 2.5)` lanes, and miter normals are limited to 1.5x.
-  Lifts are 0.14 m major roads, 0.13 roads, 0.12 vehicle tracks/railways, 0.11 paths,
-  0.10 footpaths, 0.07 streams and intermittent streams, 0.10 water. A straight 3 m span
+  Lifts rise as strokes get narrower, mirroring the class raster: major roads 0.13 m, roads
+  0.14 m, railways 0.139 m, vehicle tracks 0.145 m, paths 0.15 m, footpaths 0.155 m, streams
+  and intermittent streams 0.17 m, water 0.10 m. A stream or path crosses over a wider road
+  or track instead of disappearing under it. A straight 3 m span
   across a convex heightmap crease dips under the ground (by up to ~0.5 m in steep terrain)
   and cuts a ribbon into gaps, so ribbon strips are then refined with the same
   `RefineDraped` red-green midpoint subdivision as water: tolerance 0.02 m, capped at 8
@@ -72,7 +75,7 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   normals. Run batch `ImportAndVerify` with `VIRTUALO_BUNDLE` set, Unity **closed**, `-quit`
   and preferably `-nographics` (without `-quit` a successful batch stays open forever;
   failed methods abort and exit 1). Current baselines: Bugeat Nord 117/2,347 features in 11
-  layers, 98,269 vertices; Can Camps 1,653/8,013 features in 16 layers, 621,624 vertices.
+  layers, 98,539 vertices; Can Camps 1,653/8,013 features in 16 layers, 631,070 vertices.
   For a visual check, render a camera to a temporary PNG in a batch run without
   `-nographics` (the temporary editor script must not be committed). To check terrain
   poke-through numerically, raycast down onto the `TerrainCollider` (`Physics.Raycast` after

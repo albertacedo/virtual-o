@@ -67,7 +67,7 @@ world. Phase 0, Phase 1 and the Unity importer are implemented.
 | Core | ✅ Resumable OCAD-to-bundle pipeline with automatic contour/stream alignment, terrain classes, white-forest mask, aligned drape and a bundle cropped to the map content |
 | Tests | ✅ Project checks pass |
 | Documentation | ✅ Current: architecture, glossary, roadmap and session notes have no placeholders |
-| Unity | ✅ Unity 6.3 (6000.3.26f1) + URP 17.3.0 importer; Can Camps and Bugeat Nord terrains verified numerically and in Play tests (1 m class raster); visual vector geometry (roads, paths, streams, walls, fences, buildings, water) generated and verified numerically on both maps; trees, cliffs, point symbols, colliders and a Play-mode visual check pending |
+| Unity | ✅ Unity 6.3 (6000.3.26f1) + URP 17.3.0 importer; Can Camps and Bugeat Nord terrains verified numerically and in Play tests (1 m class raster); visual vector geometry (roads, paths, streams, walls, fences, buildings, water) generated and verified numerically on both maps, with elongated line gaps bridged and area/line overlap ordering fixed; trees, cliffs, point symbols, colliders and a Play-mode visual check pending |
 | Release | ❌ Nothing tagged; `package.json` is at 0.1.0 |
 
 ## Stack

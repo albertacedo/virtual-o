@@ -91,4 +91,5 @@ nav:
       - "2026-12-09 · Resync the checkout and rebuild the 1 m bundle": sessions/2026-12-09-resync-and-rebuild-the-1m-bundle.md
       - "2026-12-17 · Bugeat Nord alignment and terrain-class fixes": sessions/2026-12-17-bugeat-alignment-and-class-fixes.md
       - "2026-12-22 · Vector geometry first pass and preview fixes": sessions/2026-12-22-vector-geometry-first-pass.md
+      - "2026-12-26 - Continuous elongated lines": sessions/2026-12-26-continuous-lines.md
   - Archive: archive/index.md

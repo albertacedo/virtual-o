@@ -3,6 +3,7 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { bridgeBrokenLines } from '../lib/line-continuity.mjs'
 
 const [mapDirArg, dtmDirArg, outputDirArg] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
 const fillWhiteForest = !process.argv.includes('--no-white-forest')
@@ -24,7 +25,11 @@ if (!Number.isInteger(dtm.width) || !Number.isInteger(dtm.height) || !(dtm.resol
   throw new Error('DTM metadata must contain integer width/height and a positive resolution')
 }
 
-// IDs are stable bundle values. Priorities resolve overlaps; larger values win.
+// IDs are stable bundle values. Within a layer the priority resolves overlaps.
+// Areas paint first; line symbols paint over area fills so roads, paths and streams
+// are not erased by a forbidden area, building, parking or settlement polygon. Between
+// two lines the narrower stroke wins, so a 2 m stream or 3 m footpath stays continuous
+// where it crosses a wider track or road. The key encodes both rules in one number.
 const classes = [
   { id: 0, name: 'unclassified', priority: 0, color: '#777777' },
   { id: 1, name: 'open_land', priority: 10, color: '#e7d88b' },
@@ -118,8 +123,25 @@ const resolution = requestedCellSize
 const west = dtm.extent.west
 const north = dtm.extent.north
 const pixels = Buffer.alloc(width * height)
-const priorities = new Uint8Array(width * height)
+const priorities = new Uint32Array(width * height)
 const coverage = new Uint8Array(width * height)
+const LINE_ORDER_BASE = 100000
+const MAX_LINE_STROKE_DECIMETRES = 255
+
+function orderKey(klass, stroke, isLine) {
+  if (!isLine) return klass.priority
+  const width = Math.max(10, Math.min(MAX_LINE_STROKE_DECIMETRES, Math.round(stroke * 10)))
+  return LINE_ORDER_BASE + (MAX_LINE_STROKE_DECIMETRES - width) * 256 + klass.priority
+}
+
+function isLineGeometry(geometry) {
+  return geometry?.type === 'LineString' || geometry?.type === 'MultiLineString'
+}
+
+function burnGeometry(geometry, klass, stroke = 0) {
+  const key = orderKey(klass, stroke, isLineGeometry(geometry))
+  rasterizeGeometry(geometry, (x, y) => burn(x, y, klass, stroke, key))
+}
 // Bounding box of the real map content: every non-text object that is not map
 // furniture. The bundle crops the terrain to it so the paper margin, the detached
 // legend and the empty gap between them do not become playable world.
@@ -140,6 +162,19 @@ for (const panel of panelDetection.panels) {
     for (let col = minCol; col <= maxCol; col += 1) panelMask[row * width + col] = 1
   }
 }
+const excludedAll = new Set([
+  ...meridianDetection.featureIndices,
+  ...legendDetection.featureIndices,
+  ...panelDetection.featureIndices,
+])
+// Feature IDs (not indices) of the map furniture excluded from the raster, so the bundle
+// builder can drop the same objects from vectors/objects.geojson.
+const excludedFeatureIds = [...excludedAll]
+  .map((featureIndex) => collection.features[featureIndex]?.id)
+  .filter((id) => Number.isInteger(id))
+  .sort((a, b) => a - b)
+const lineBridging = bridgeBrokenLines(collection.features, new Set(excludedFeatureIds))
+const rasterFeatures = lineBridging.features
 const observedSymbolClasses = new Map()
 const observedLineWidths = new Map()
 const wallFenceDescriptions = new Map()
@@ -543,7 +578,7 @@ function pixelIndex(x, y) {
   return row * width + col
 }
 
-function burn(x, y, klass, stroke = 0) {
+function burn(x, y, klass, stroke = 0, key = klass.priority) {
   const col = Math.floor((x - west) / resolution)
   const row = Math.floor((north - y) / resolution)
   const span = Math.max(1, Math.round(stroke / resolution))
@@ -556,9 +591,9 @@ function burn(x, y, klass, stroke = 0) {
       const c = col + dc
       if (c < 0 || c >= width) continue
       const index = r * width + c
-      if (klass.priority < priorities[index]) continue
+      if (key < priorities[index]) continue
       pixels[index] = klass.id
-      priorities[index] = klass.priority
+      priorities[index] = key
     }
   }
 }
@@ -891,8 +926,8 @@ function buildMapArea(mask, w, h, cellSize) {
   return { area, cells, closingRadiusCells: radius, closingRadiusMetres: radius * cellSize }
 }
 
-for (let featureIndex = 0; featureIndex < collection.features.length; featureIndex += 1) {
-  const feature = collection.features[featureIndex]
+for (let featureIndex = 0; featureIndex < rasterFeatures.length; featureIndex += 1) {
+  const feature = rasterFeatures[featureIndex]
   if (meridianDetection.featureIndices.has(featureIndex) ||
       legendDetection.featureIndices.has(featureIndex) ||
       panelDetection.featureIndices.has(featureIndex)) continue
@@ -912,7 +947,7 @@ for (let featureIndex = 0; featureIndex < collection.features.length; featureInd
     mappedFeatures += 1
     observedSymbolClasses.set(code, new Set([...(observedSymbolClasses.get(code) ?? []), wallFence]))
     observedLineWidths.set(code, stroke)
-    rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass, stroke))
+    burnGeometry(feature.geometry, klass, stroke)
     continue
   }
   if (code >= 526 && code <= 530) {
@@ -923,7 +958,7 @@ for (let featureIndex = 0; featureIndex < collection.features.length; featureInd
       if (!klass) throw new Error(`missing class ${structure}`)
       mappedFeatures += 1
       observedSymbolClasses.set(code, new Set([...(observedSymbolClasses.get(code) ?? []), structure]))
-      rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass, 0))
+      burnGeometry(feature.geometry, klass, 0)
     } else {
       // 530.1 Borera courts and ruined lines (e.g. 530.0 Ruine on Bugeat) match no class.
       unmappedFeatures += 1
@@ -940,7 +975,7 @@ for (let featureIndex = 0; featureIndex < collection.features.length; featureInd
   observedSymbolClasses.set(code, new Set([...(observedSymbolClasses.get(code) ?? []), entry.name]))
   if (entry.stroke) observedLineWidths.set(code, entry.stroke)
   const stroke = entry.stroke ?? 0
-  rasterizeGeometry(feature.geometry, (x, y) => burn(x, y, klass, stroke))
+  burnGeometry(feature.geometry, klass, stroke)
 }
 
 // Cartouche panels are map furniture printed over the sheet: their cells are never
@@ -991,9 +1026,9 @@ const sortedObject = (map) => Object.fromEntries([...map].sort(([a], [b]) => Num
 const legend = {
   formatVersion: 1,
   encoding: 'unsigned 8-bit class ID; row-major; rows north to south',
-  rasterization: 'polygon scanline fill; lines sampled at less than half-cell intervals, burnt with their stroke width and bridged at diagonal steps so they stay 4-connected; points assigned to containing cell; repeated map meridians and cartouche panels excluded; thin unclassified slivers inside the map footprint filled with the neighbouring class; remaining white map areas filled as forest_runnable',
+  rasterization: 'polygon scanline fill first; lines sampled at less than half-cell intervals, burnt with their stroke width over area fills and bridged at diagonal steps so they stay 4-connected; elongated line endpoints bridged across small OCAD object gaps; points assigned to containing cell; repeated map meridians and cartouche panels excluded; thin unclassified slivers inside the map footprint filled with the neighbouring class; remaining white map areas filled as forest_runnable',
   defaultClass: 0,
-  overlapRule: 'higher class priority wins; equal priority uses the later OCAD feature',
+  overlapRule: 'area fills paint first; line symbols paint over every area fill; between lines the narrower stroke wins, then higher class priority, then the later OCAD feature',
   excludedMapGridLines: meridianDetection.method,
   excludedLegendAreas: 'exclude features outside the densest map-content region when they are spatially associated with an explicit legend title (e.g. Legend, Legenda, Llegenda, Légende, Leyenda)',
   excludedCartouchePanels: panelDetection.method,
@@ -1005,18 +1040,6 @@ const legend = {
   structureDescriptions: sortedObject(structureDescriptions),
   structureClasses: 'codes 526-530 are resolved from the symbol description (batiment/building/construction -> building, habitat/settlement -> settlement, parking -> parking); unmatched 526-530 features (Borera courts, ruins) stay unmapped',
 }
-const excludedAll = new Set([
-  ...meridianDetection.featureIndices,
-  ...legendDetection.featureIndices,
-  ...panelDetection.featureIndices,
-])
-// Feature IDs (not indices) of the map furniture excluded from the raster, so the bundle
-// builder can drop the same objects from vectors/objects.geojson.
-const excludedFeatureIds = [...excludedAll]
-  .map((featureIndex) => collection.features[featureIndex]?.id)
-  .filter((id) => Number.isInteger(id))
-  .sort((a, b) => a - b)
-
 const metadata = {
   source: path.basename(mapDir),
   width, height, resolution,
@@ -1031,6 +1054,13 @@ const metadata = {
   unmappedFeatures,
   excludedFeatures: collection.features.length - mappedFeatures - unmappedFeatures,
   excludedFeatureIds,
+  lineContinuity: {
+    bridgedGaps: lineBridging.bridged,
+    watercourseGaps: lineBridging.watercourse,
+    transportGaps: lineBridging.transport,
+    codes: [305, 306, 307, 308, 501, 502, 503, 504, 505, 506, 507, 508, 509, 516],
+    method: 'extend collinear corridor endpoints across 0.5-20 m (watercourses) or 0.5-15 m (transport) OCAD object gaps, and snap endpoints within 8 m or 6 m onto another same-family corridor segment, before rasterising and bundle vector export',
+  },
   excludedMeridianFeatures: meridianDetection.excludedFeatures,
   excludedMeridianFragments: meridianDetection.fragmentFeatures.length,
   meridianCandidates: meridianDetection.candidateFeatures,
@@ -1070,6 +1100,6 @@ const metadata = {
 }
 await fs.writeFile(path.join(outputDir, 'legend.json'), `${JSON.stringify(legend, null, 2)}\n`)
 await fs.writeFile(path.join(outputDir, 'metadata.json'), `${JSON.stringify(metadata, null, 2)}\n`)
-console.log(`  rasterised ${mappedFeatures} mapped features; ${metadata.classifiedCells}/${metadata.totalCells} cells classified`)
+console.log(`  rasterised ${mappedFeatures} mapped features; ${metadata.classifiedCells}/${metadata.totalCells} cells classified; bridged ${lineBridging.bridged} elongated line gaps (${lineBridging.watercourse} watercourse, ${lineBridging.transport} transport)`)
 if (boundary) console.log(`  white forest: ${whiteForestCells} cells filled inside a ${boundary.cells}-cell map area (${sliverCells} sliver cells and ${speckCells} speck cells taken by neighbours first)`)
 console.log(`  wrote ${path.join(outputDir, 'classes.bin')}`)
