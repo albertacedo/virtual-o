@@ -19,7 +19,8 @@ and what is still pending.
 | 2026-12-09 | [Resync the checkout and rebuild the 1 m bundle](2026-12-09-resync-and-rebuild-the-1m-bundle.md) | this session | Local stale bundle rebuilt at 1 m; main had moved six commits and had already closed the visual check |
 | 2026-12-17 | [Bugeat Nord alignment and terrain-class fixes](2026-12-17-bugeat-alignment-and-class-fixes.md) | `1dfa715`, `e966bda`, `f23c0c0` | Phase 0 handoff translated, Bugeat Nord automatic alignment validated, three Play-test defects fixed |
 | 2026-12-22 | [Vector geometry first pass and preview fixes](2026-12-22-vector-geometry-first-pass.md) | `6cff9cd`, `55e25c1`, `89366f0` | First visual vector geometry in Unity, furniture and structure fixes, line and water glitches cleaned |
-| 2026-12-26 | [Continuous elongated lines](2026-12-26-continuous-lines.md) | this session | OCAD line-gap bridging, area/line overlap ordering and Unity lift ordering keep streams, paths and roads continuous |
+| 2026-12-26 | [Continuous elongated lines](2026-12-26-continuous-lines.md) | `8afbdf8` | OCAD line-gap bridging, area/line overlap ordering and Unity lift ordering keep streams, paths and roads continuous |
+| 2026-12-26 | [Material overlap priorities and blended ground transitions](2026-12-26-material-overlaps.md) | `20bbecf` | Top-down material priorities, forbidden-area vector layer and display-only ground colour blending |
 
 ## Naming convention
 

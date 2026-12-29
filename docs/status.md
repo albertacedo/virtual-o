@@ -10,6 +10,7 @@ of every session and updated at the end — see
 
 ### Next up
 
+- [ ] Fix the forbidden-area rendering glitch reported after the 2026-12-26 overlap reorder (dark road fragments around the red forbidden-area surface): decide how overlapping paths and forbidden areas should be drawn, compare with OCAD's own draw order, and preserve features inside forbidden areas for future 3D rendering while keeping the areas unwalkable.
 - [ ] Visually check the new vector geometry in Unity Play mode on Bugeat Nord and Can Camps (roads, paths, streams, walls, fences, buildings, water), including the 2026-12-26 continuous-line fix at stream/track junctions and crossings; it is verified numerically and with batch-rendered previews, not yet accepted in a Play test.
 - [ ] Extend DTM acquisition to additional countries and terrain-data providers beyond Catalonia and France.
 - [ ] Generalise terrain-data selection so the map CRS/location selects the appropriate country provider instead of assuming ICGC/Catalonia.
