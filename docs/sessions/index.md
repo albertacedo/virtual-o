@@ -21,6 +21,7 @@ and what is still pending.
 | 2026-12-22 | [Vector geometry first pass and preview fixes](2026-12-22-vector-geometry-first-pass.md) | `6cff9cd`, `55e25c1`, `89366f0` | First visual vector geometry in Unity, furniture and structure fixes, line and water glitches cleaned |
 | 2026-12-26 | [Continuous elongated lines](2026-12-26-continuous-lines.md) | `8afbdf8` | OCAD line-gap bridging, area/line overlap ordering and Unity lift ordering keep streams, paths and roads continuous |
 | 2026-12-26 | [Material overlap priorities and blended ground transitions](2026-12-26-material-overlaps.md) | `20bbecf` | Top-down material priorities, forbidden-area vector layer and display-only ground colour blending |
+| 2026-12-29 | [Forbidden mask, OCAD hatch overlay and natural line overlap](2026-12-29-forbidden-mask-hatch-overlap.md) | `c0a3e19` | Separate forbidden gameplay mask, purple OCAD hatch overlay, narrow-over-wide line overlap (ADR 0008, ADR 0009) |
 
 ## Naming convention
 
