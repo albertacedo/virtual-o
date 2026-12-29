@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: **2026-12-26** (Material overlap priorities and blended ground transitions)_
+_Last updated: **2026-12-29** (Forbidden mask, hatch overlay and natural line overlap)_
 
 This page is the single source of truth for **what is pending**. It is read at the start
 of every session and updated at the end — see
@@ -10,8 +10,7 @@ of every session and updated at the end — see
 
 ### Next up
 
-- [ ] Fix the forbidden-area rendering glitch reported after the 2026-12-26 overlap reorder (dark road fragments around the red forbidden-area surface): decide how overlapping paths and forbidden areas should be drawn, compare with OCAD's own draw order, and preserve features inside forbidden areas for future 3D rendering while keeping the areas unwalkable.
-- [ ] Visually check the new vector geometry in Unity Play mode on Bugeat Nord and Can Camps (roads, paths, streams, walls, fences, buildings, water), including the 2026-12-26 continuous-line fix at stream/track junctions and crossings; it is verified numerically and with batch-rendered previews, not yet accepted in a Play test.
+- [ ] Visually check the new vector geometry in Unity Play mode on Bugeat Nord and Can Camps (roads, paths, streams, walls, fences, buildings, water, and the new purple forbidden hatch), including the continuous-line fix at stream/track junctions and crossings; it is verified numerically and with batch-rendered previews, not yet accepted in a Play test.
 - [ ] Extend DTM acquisition to additional countries and terrain-data providers beyond Catalonia and France.
 - [ ] Generalise terrain-data selection so the map CRS/location selects the appropriate country provider instead of assuming ICGC/Catalonia.
 
@@ -52,7 +51,21 @@ of every session and updated at the end — see
 
 ## Done
 
-- [x] Reordered material overlaps as requested: the class raster now lets forbidden areas
+- [x] Fixed the forbidden-area rendering glitch and replaced class-priority line overlaps.
+  OCAD `607` is a purple vertical hatch overlay, not an opaque fill, so `rasterize-classes.mjs`
+  now writes it to a separate `forbidden.bin` mask on the class grid instead of painting class
+  `26` over terrain; underlying classes survive (Can Camps 201,668 masked cells with roads,
+  footpaths, buildings and forest intact). `build-bundle.mjs` crops and ships
+  `terrain/forbidden.bin`; `MapBundle`/`BundleWorld` block masked cells independently and the
+  spawn skips them. `VectorGeometryBuilder` draws the OCAD hatch (`rgb(251,49,153)`, 6.5 m
+  spacing, 1.5 m wide, even-odd clipped) above every ribbon. Lines now paint over areas with
+  narrower strokes on top and equal widths in OCAD object order; malformed parts under 1.5 m
+  are dropped (13 on Can Camps); Unity vector lifts mirror the order. ADR 0008 and ADR 0009
+  added. Rebuilt Can Camps and Bugeat Nord class rasters and bundles; Unity
+  `ImportAndVerify` green on both (Can Camps 1,658/8,013 features in 17 layers, 687,672
+  vertices; Bugeat 117/2,347 in 11 layers, 98,539 vertices); batch-rendered Can Camps hatch
+  preview inspected.
+- [x] Reordered material overlaps as requested (superseded by the 2026-12-29 entry above): the class raster now lets forbidden areas
   win over all features, followed by major roads, roads, railways, vehicle tracks, larger
   paths, smaller footpaths and rivers. Unity vector lifts use the same top-to-bottom order,
   and forbidden-area polygons (OCAD `607`) now render as a top-priority draped vector layer.

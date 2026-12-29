@@ -39,6 +39,13 @@ namespace VirtualO
         public float ClassCellSize;
         public byte[] Classes;
 
+        /// <summary>
+        /// Optional gameplay mask on the same grid as <see cref="Classes"/>: 1 marks a
+        /// forbidden area. It is separate from the terrain class so forbidden polygons never
+        /// erase the terrain and vector features underneath; old bundles omit it.
+        /// </summary>
+        public byte[] Forbidden;
+
         /// <summary>North-west corner of the class grid, in projected metres.</summary>
         public double ClassWest;
         public double ClassNorth;
@@ -56,6 +63,7 @@ namespace VirtualO
         public readonly Color32[] ClassColors = new Color32[256];
 
         public bool HasClasses => Classes != null;
+        public bool HasForbidden => Forbidden != null;
 
         public static MapBundle Load(string directory)
         {
@@ -120,6 +128,9 @@ namespace VirtualO
                     Mathf.Abs((float)(bundle.ClassHeight * bundle.ClassCellSize - bundle.MapHeight)) > bundle.ClassCellSize)
                     throw new InvalidDataException("The class raster does not cover the map extent.");
                 bundle.Classes = ReadBytes(Path.Combine(bundle.Directory, Text(classes, "file", "terrain/classes.bin")), bundle.ClassWidth * bundle.ClassHeight);
+                var forbiddenFile = Path.Combine(bundle.Directory, Text(classes, "forbidden", "terrain/forbidden.bin"));
+                if (File.Exists(forbiddenFile))
+                    bundle.Forbidden = ReadBytes(forbiddenFile, bundle.ClassWidth * bundle.ClassHeight);
                 var legend = ReadObject(Path.Combine(bundle.Directory, Text(classes, "legend", "terrain/legend.json")));
                 if (legend != null && legend.TryGetValue("classes", out var list) && list is List<object> entries)
                 {
@@ -153,6 +164,16 @@ namespace VirtualO
             var row = Mathf.FloorToInt((float)((ClassNorth - world.z) / ClassCellSize));
             if (column < 0 || column >= ClassWidth || row < 0 || row >= ClassHeight) return 0;
             return Classes[row * ClassWidth + column];
+        }
+
+        /// <summary>True when a projected position falls inside the separate forbidden mask.</summary>
+        public bool IsForbidden(Vector3 world)
+        {
+            if (Forbidden == null) return false;
+            var column = Mathf.FloorToInt((float)((world.x - ClassWest) / ClassCellSize));
+            var row = Mathf.FloorToInt((float)((ClassNorth - world.z) / ClassCellSize));
+            if (column < 0 || column >= ClassWidth || row < 0 || row >= ClassHeight) return false;
+            return Forbidden[row * ClassWidth + column] != 0;
         }
 
         /// <summary>Bilinear elevation in metres at a projected position (x easting, z northing).</summary>
@@ -196,7 +217,7 @@ namespace VirtualO
                     var candidate = new Vector3(centre.x + Mathf.Cos(angle) * radius, 0f, centre.z + Mathf.Sin(angle) * radius);
                     var id = ClassAt(candidate);
                     if (requireClassified && id == 0) continue;
-                    if (TerrainClassRules.IsBlocked(ClassName(id))) continue;
+                    if (IsForbidden(candidate) || TerrainClassRules.IsBlocked(ClassName(id))) continue;
                     position = candidate;
                     return true;
                 }

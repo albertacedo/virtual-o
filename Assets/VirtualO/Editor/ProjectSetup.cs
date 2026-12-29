@@ -150,6 +150,31 @@ namespace VirtualO.EditorTools
             Check(world != null, "the scene has no BundleWorld");
             Check(world.classTexture != null && world.classTexture.width == bundle.ClassWidth && world.classTexture.height == bundle.ClassHeight,
                 "the class texture does not match the bundle grid");
+            if (bundle.HasForbidden)
+            {
+                Check(world.forbiddenTexture != null && world.forbiddenTexture.width == bundle.ClassWidth &&
+                      world.forbiddenTexture.height == bundle.ClassHeight,
+                    "the forbidden mask texture does not match the bundle grid");
+                var probeIndex = Array.IndexOf(bundle.Forbidden, (byte)1);
+                if (probeIndex >= 0)
+                {
+                    var probeColumn = probeIndex % bundle.ClassWidth;
+                    var probeRow = probeIndex / bundle.ClassWidth;
+                    var probeProjected = new Vector3(
+                        (float)(bundle.ClassWest + (probeColumn + 0.5) * bundle.ClassCellSize), 0f,
+                        (float)(bundle.ClassNorth - (probeRow + 0.5) * bundle.ClassCellSize));
+                    var probeLocal = new Vector3(
+                        probeProjected.x - (float)bundle.MapWest, 0f, probeProjected.z - (float)bundle.MapNorth);
+                    Check(world.IsForbidden(probeLocal) && !world.IsWalkable(probeLocal),
+                        "a forbidden mask cell is walkable in the scene");
+                    Check(bundle.ClassName(bundle.ClassAt(probeProjected)) != "forbidden_area",
+                        "a forbidden mask cell still painted the legacy forbidden_area class");
+                }
+            }
+            else
+            {
+                Check(world.forbiddenTexture == null, "the scene has a forbidden mask the bundle does not contain");
+            }
 
             var player = UnityEngine.Object.FindFirstObjectByType<FirstPersonWalker>();
             Check(player != null && player.world == world, "the walker is missing or not linked to the world");
@@ -175,7 +200,7 @@ namespace VirtualO.EditorTools
             Check(groundHit.collider is TerrainCollider,
                 $"a ray down from the player hits a {groundHit.collider.GetType().Name}");
             var className = world.ClassNameAt(player.transform.position);
-            Check(className != "unclassified" && !TerrainClassRules.IsBlocked(className),
+            Check(className != "unclassified" && !world.IsBlocked(player.transform.position),
                 $"spawn class is {className}");
 
             Check(UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline != null, "no render pipeline is assigned");

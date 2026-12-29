@@ -51,8 +51,9 @@ namespace VirtualO.EditorTools
             var folder = PrepareFolder(name);
             var ground = CreateClassDrape(bundle, folder);
             var classes = CreateClassTexture(bundle, folder);
+            var forbidden = CreateForbiddenTexture(bundle, folder);
             var data = CreateTerrainData(bundle, folder, ground, out var min, out var max);
-            var scene = CreateScene(bundle, folder, data, classes, min, max, name);
+            var scene = CreateScene(bundle, folder, data, classes, forbidden, min, max, name);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -160,6 +161,25 @@ namespace VirtualO.EditorTools
             return texture;
         }
 
+        /// <summary>
+        /// Optional gameplay mask for forbidden areas on the class grid. It is separate
+        /// from the class texture so the renderer never paints an opaque forbidden fill.
+        /// </summary>
+        static Texture2D CreateForbiddenTexture(MapBundle bundle, string folder)
+        {
+            if (!bundle.HasForbidden) return null;
+            var texture = new Texture2D(bundle.ClassWidth, bundle.ClassHeight, TextureFormat.R8, false, true)
+            {
+                name = "forbidden",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Point,
+            };
+            texture.SetPixelData(bundle.Forbidden, 0);
+            texture.Apply(false, false);
+            AssetDatabase.CreateAsset(texture, $"{folder}/forbidden.asset");
+            return texture;
+        }
+
         static TerrainData CreateTerrainData(MapBundle bundle, string folder, Texture2D ground, out float min, out float max)
         {
             var heights = ResampleHeights(bundle, HeightmapResolution, out min, out max);
@@ -231,7 +251,7 @@ namespace VirtualO.EditorTools
             return material;
         }
 
-        static string CreateScene(MapBundle bundle, string folder, TerrainData data, Texture2D classes, float min, float max, string name)
+        static string CreateScene(MapBundle bundle, string folder, TerrainData data, Texture2D classes, Texture2D forbidden, float min, float max, string name)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var root = new GameObject("Virtual-O").transform;
@@ -259,6 +279,7 @@ namespace VirtualO.EditorTools
             worldObject.transform.SetParent(root, false);
             var world = worldObject.AddComponent<BundleWorld>();
             world.classTexture = classes;
+            world.forbiddenTexture = forbidden;
             world.classOrigin = new Vector3(
                 (float)(bundle.ClassWest - bundle.MapWest), 0f, (float)(bundle.ClassNorth - bundle.MapNorth));
             world.cellSize = bundle.ClassCellSize;

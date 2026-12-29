@@ -365,15 +365,19 @@ The class raster has its **own grid**, finer than the DTM: `--cell-size` (defaul
 must divide the DTM cell) rasterises the full sheet at 6,465 × 3,445 cells for Can Camps and
 `build-bundle` crops it to the map content at 2,640 × 3,190 cells. It stores one unsigned
 8-bit ID per cell in `classes.bin`, with class names, provisional colours, symbol mappings,
-stroke widths, overlap priorities and per-class cell counts in `legend.json`;
-`metadata.json` records the class grid, the DTM resolution, the ratio and the
-classified/unclassified totals. The latest Can Camps pass classified 6,530,078 cells and
-left 1,891,522 unclassified because no mapped terrain symbol covered them. Unmapped symbols
-(including contour lines, which are represented by the DTM) are not guessed. The
+stroke widths, class priorities for area fills, the natural line-overlap rule and per-class
+cell counts in `legend.json`; `metadata.json` records the class grid, the DTM resolution, the
+ratio, the classified/unclassified totals and the forbidden-area mask. OCAD `607` forbidden
+areas are not written into `classes.bin`: they go to a separate `forbidden.bin` mask on the
+same grid so the terrain and features underneath stay intact (ADR 0008). Area fills use class
+priority; linear symbols paint over areas with the narrower stroke on top and equal widths in
+OCAD object order, and malformed line parts under 1.5 m are dropped (ADR 0009). Unmapped
+symbols (including contour lines, which are represented by the DTM) are not guessed. The
 classification describes map symbols only; it does not define movement speeds or game
-rules. `build-bundle` verifies the shared extent, the integer ratio and the byte count, then
-places the class raster under `terrain/`. The Unity importer samples that raster for movement
-and blocking and builds the ground texture from it at the same resolution.
+rules. `build-bundle` verifies the shared extent, the integer ratio and the byte counts, then
+places the class raster and forbidden mask under `terrain/`. The Unity importer samples that
+raster for movement and blocking, samples the forbidden mask separately, and builds the
+ground texture from the classes at the same resolution.
 
 A 5 m cell cannot hold a 3 m path: the line would step diagonally from cell to cell, touch
 its neighbours only at the corner and disappear into the forest at every bend. Two rules

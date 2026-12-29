@@ -62,7 +62,7 @@ namespace VirtualO
             var target = transform.position + direction.normalized * probeDistance;
             // Only block when the cell underfoot is passable; allow an escape speed out of
             // blocked cells even when the probe (ahead) still lands in a blocked cell.
-            var underfootBlocked = world != null && TerrainClassRules.IsBlocked(world.ClassNameAt(transform.position));
+            var underfootBlocked = world != null && world.IsBlocked(transform.position);
             if (speed > 0f && !underfootBlocked && !IsWalkable(target)) speed = 0f;
 
             if (controller.isGrounded)
@@ -94,6 +94,9 @@ namespace VirtualO
         float SpeedAt(Vector3 position)
         {
             if (world == null) return fallbackSpeed;
+            // Forbidden areas are blocked by a separate mask, independent of the terrain
+            // class underneath, and share the same escape speed as blocked terrain.
+            if (world.IsForbidden(position)) return 1.0f;
             var rule = TerrainClassRules.For(world.ClassNameAt(position));
             // Keep a small escape speed inside blocked cells so the player can walk out.
             if (rule.Blocked) return 1.0f;
@@ -106,14 +109,17 @@ namespace VirtualO
         {
             if (world == null) return;
             var className = world.ClassNameAt(transform.position);
+            var forbidden = world.IsForbidden(transform.position);
             var baseSpeed = TerrainClassRules.For(className);
-            // Blocked cells keep the small escape speed that SpeedAt returns.
-            var speed = (baseSpeed.Blocked ? 1f : baseSpeed.Speed) * speedMultiplier;
+            // Blocked cells and forbidden areas keep the small escape speed that SpeedAt returns.
+            var blocked = forbidden || baseSpeed.Blocked;
+            var speed = (blocked ? 1f : baseSpeed.Speed) * speedMultiplier;
+            var material = forbidden ? $"forbidden area ({className})" : className;
             var rect = new Rect(10f, 10f, 320f, 60f);
             GUI.Box(rect, "");
-            GUI.Label(new Rect(16f, 14f, 300f, 20f), $"Material: {className}");
+            GUI.Label(new Rect(16f, 14f, 300f, 20f), $"Material: {material}");
             GUI.Label(new Rect(16f, 34f, 300f, 20f),
-                $"Speed: {speed:0.0} m/s (base {(baseSpeed.Blocked ? 1f : baseSpeed.Speed):0.0}, x{speedMultiplier:0.##})");
+                $"Speed: {speed:0.0} m/s (base {(blocked ? 1f : baseSpeed.Speed):0.0}, x{speedMultiplier:0.##})");
         }
 
         void SetCursorLocked(bool locked)

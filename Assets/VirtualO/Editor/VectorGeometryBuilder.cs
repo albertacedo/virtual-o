@@ -11,10 +11,11 @@ namespace VirtualO.EditorTools
 {
     /// <summary>
     /// Builds the visual vector layers of a bundle from vectors/objects.geojson: draped
-    /// ribbons for roads, paths, railways and streams, flat areas for lakes and ponds,
-    /// extruded slabs for walls, fences and ruins, and extruded polygons for buildings with
-    /// flat roofs. The geometry is visual only: the terrain class raster still decides where
-    /// the player can walk and how fast.
+    /// ribbons for roads, paths, railways and streams, an OCAD-style purple hatch overlay for
+    /// forbidden areas, flat areas for lakes and ponds, extruded slabs for walls, fences and
+    /// ruins, and extruded polygons for buildings with flat roofs. The geometry is visual
+    /// only: the class raster decides terrain speed and the separate forbidden mask blocks
+    /// movement inside the hatch.
     ///
     /// The style table (widths, heights and colours) lives here because the bundle records
     /// map symbols and terrain classes, not how a game should draw vector objects.
@@ -39,6 +40,10 @@ namespace VirtualO.EditorTools
         const float BuildingBaseEmbed = 0.8f;
         const float WallBaseEmbed = 0.6f;
         const float RuinedWallHeight = 0.6f;
+        // OCAD 607 hatch: purple lines every 65 pattern units, 15 units wide, rotated 90
+        // degrees. One OCAD unit is 0.1 m in map space (spacing 6.5 m, width 1.5 m).
+        const float ForbiddenHatchSpacing = 6.5f;
+        const float ForbiddenHatchWidth = 1.5f;
 
         enum Layer
         {
@@ -65,6 +70,7 @@ namespace VirtualO.EditorTools
         {
             Ribbon,
             Area,
+            Hatch,
             Wall,
             Building,
         }
@@ -98,23 +104,24 @@ namespace VirtualO.EditorTools
             }
         }
 
-        // Lifts follow the class-raster overlap order from top to bottom: forbidden areas
-        // sit above everything, then major roads, roads, railways, vehicle tracks, paths,
-        // footpaths and streams, with water areas at the bottom. Wider/higher-priority
-        // layers cross over narrower/lower ones instead of disappearing under them.
-        // The array order matches the Layer enum so specs can be indexed by layer.
+        // Lifts mirror the natural overlap rule of the class raster: the narrower a line
+        // stroke, the higher it sits, so a stream or footpath stays visible across a wider
+        // track or road; equal widths differ by a couple of millimetres to avoid z-fighting.
+        // Water areas sit under every line and the purple forbidden hatch sits above all
+        // ribbons, as in OCAD's colour order. The array order matches the Layer enum so
+        // specs can be indexed by layer.
         static readonly LayerSpec[] Specs =
         {
-            new LayerSpec(Layer.MajorRoads, "major-roads", LayerMode.Ribbon, new Color32(48, 48, 50, 255), 0.1f, width: 8f, lift: 0.18f),
-            new LayerSpec(Layer.Roads, "roads", LayerMode.Ribbon, new Color32(82, 82, 84, 255), 0.1f, width: 5f, lift: 0.17f),
-            new LayerSpec(Layer.VehicleTracks, "vehicle-tracks", LayerMode.Ribbon, new Color32(139, 116, 80, 255), 0.05f, width: 4f, lift: 0.15f),
-            new LayerSpec(Layer.Paths, "paths", LayerMode.Ribbon, new Color32(174, 143, 99, 255), 0.05f, width: 3f, lift: 0.14f),
-            new LayerSpec(Layer.Footpaths, "footpaths", LayerMode.Ribbon, new Color32(156, 127, 90, 255), 0.05f, width: 2.5f, lift: 0.13f),
-            new LayerSpec(Layer.Railways, "railways", LayerMode.Ribbon, new Color32(74, 78, 84, 255), 0.1f, width: 3f, lift: 0.16f),
-            new LayerSpec(Layer.Streams, "streams", LayerMode.Ribbon, new Color32(63, 155, 201, 255), 0.35f, width: 2f, lift: 0.12f),
-            new LayerSpec(Layer.IntermittentStreams, "intermittent-streams", LayerMode.Ribbon, new Color32(107, 183, 220, 255), 0.3f, width: 1.4f, lift: 0.11f),
+            new LayerSpec(Layer.MajorRoads, "major-roads", LayerMode.Ribbon, new Color32(48, 48, 50, 255), 0.1f, width: 8f, lift: 0.11f),
+            new LayerSpec(Layer.Roads, "roads", LayerMode.Ribbon, new Color32(82, 82, 84, 255), 0.1f, width: 5f, lift: 0.12f),
+            new LayerSpec(Layer.VehicleTracks, "vehicle-tracks", LayerMode.Ribbon, new Color32(139, 116, 80, 255), 0.05f, width: 4f, lift: 0.13f),
+            new LayerSpec(Layer.Paths, "paths", LayerMode.Ribbon, new Color32(174, 143, 99, 255), 0.05f, width: 3f, lift: 0.142f),
+            new LayerSpec(Layer.Footpaths, "footpaths", LayerMode.Ribbon, new Color32(156, 127, 90, 255), 0.05f, width: 2.5f, lift: 0.15f),
+            new LayerSpec(Layer.Railways, "railways", LayerMode.Ribbon, new Color32(74, 78, 84, 255), 0.1f, width: 3f, lift: 0.14f),
+            new LayerSpec(Layer.Streams, "streams", LayerMode.Ribbon, new Color32(63, 155, 201, 255), 0.35f, width: 2f, lift: 0.16f),
+            new LayerSpec(Layer.IntermittentStreams, "intermittent-streams", LayerMode.Ribbon, new Color32(107, 183, 220, 255), 0.3f, width: 1.4f, lift: 0.17f),
             new LayerSpec(Layer.Water, "water", LayerMode.Area, new Color32(71, 169, 209, 255), 0.5f, lift: 0.10f),
-            new LayerSpec(Layer.ForbiddenAreas, "forbidden-areas", LayerMode.Area, new Color32(211, 66, 66, 255), 0.05f, lift: 0.20f),
+            new LayerSpec(Layer.ForbiddenAreas, "forbidden-areas", LayerMode.Hatch, new Color32(251, 49, 153, 255), 0.05f, width: ForbiddenHatchWidth, lift: 0.20f),
             new LayerSpec(Layer.Walls, "walls", LayerMode.Wall, new Color32(142, 132, 120, 255), thickness: 0.5f, height: 1.15f, castsShadows: true),
             new LayerSpec(Layer.HighWalls, "high-walls", LayerMode.Wall, new Color32(95, 84, 74, 255), thickness: 0.7f, height: 2.4f, castsShadows: true),
             new LayerSpec(Layer.Fences, "fences", LayerMode.Wall, new Color32(143, 114, 75, 255), thickness: 0.25f, height: 1.2f, castsShadows: true),
@@ -255,6 +262,8 @@ namespace VirtualO.EditorTools
                         AddRibbon(buffer, feature, spec.Width, spec.Lift, mapRect, ground);
                     else if (spec.Mode == LayerMode.Area)
                         AddDrapedArea(buffer, feature, spec.Lift, mapRect, ground);
+                    else if (spec.Mode == LayerMode.Hatch)
+                        AddForbiddenHatch(buffer, feature, spec.Width, spec.Lift, mapRect, ground);
                     else if (spec.Mode == LayerMode.Wall)
                         AddWall(buffer, feature, spec.Thickness, spec.Height, spec.Layer == Layer.Walls || spec.Layer == Layer.Fences, mapRect, ground);
                 }
@@ -404,63 +413,132 @@ namespace VirtualO.EditorTools
                 var prepared = PreparePolyline(part, RibbonSimplify);
                 if (prepared.Count < 2) continue;
                 foreach (var clipped in ClipPolyline(prepared, mapRect))
+                    AddRibbonPolyline(buffer, clipped, width, lift, mapRect, ground);
+            }
+        }
+
+        static void AddRibbonPolyline(MeshBuffer buffer, List<Vector2> clipped, float width, float lift, Rect mapRect, Func<float, float, float> ground)
+        {
+            if (PolylineLength(clipped) < MinimumLineLength) return;
+            var points = Resample(clipped, RibbonStep);
+            if (points.Count < 2) return;
+            var closed = points.Count > 2 && Vector2.Distance(points[0], points[points.Count - 1]) < 0.05f;
+            if (closed) points.RemoveAt(points.Count - 1);
+            var stations = points.Count;
+            if (stations < 2) return;
+            var normals = MiterNormals(points, closed);
+
+            var lanes = Mathf.Max(1, Mathf.CeilToInt(width / 2.5f));
+            var row = lanes + 1;
+            var positions = new List<Vector2>(stations * row);
+            for (var s = 0; s < stations; s++)
+            {
+                for (var k = 0; k < row; k++)
                 {
-                    if (PolylineLength(clipped) < MinimumLineLength) continue;
-                    var points = Resample(clipped, RibbonStep);
-                    if (points.Count < 2) continue;
-                    var closed = points.Count > 2 && Vector2.Distance(points[0], points[points.Count - 1]) < 0.05f;
-                    if (closed) points.RemoveAt(points.Count - 1);
-                    var stations = points.Count;
-                    if (stations < 2) continue;
-                    var normals = MiterNormals(points, closed);
+                    var across = Mathf.Lerp(-width * 0.5f, width * 0.5f, k / (float)lanes);
+                    var p = points[s] + normals[s] * across;
+                    p.x = Mathf.Clamp(p.x, mapRect.xMin, mapRect.xMax);
+                    p.y = Mathf.Clamp(p.y, mapRect.yMin, mapRect.yMax);
+                    positions.Add(p);
+                }
+            }
 
-                    var lanes = Mathf.Max(1, Mathf.CeilToInt(width / 2.5f));
-                    var row = lanes + 1;
-                    var positions = new List<Vector2>(stations * row);
-                    for (var s = 0; s < stations; s++)
+            // A straight 3 m span across a convex crease of the heightmap dips under
+            // the ground (up to half a metre in steep terrain), which cuts the ribbon
+            // into visible gaps. Refine only spans whose midpoint deviates more than
+            // the tolerance, keeping the lift larger than the worst remaining deviation.
+            var triangles = new List<int>();
+            var segments = closed ? stations : stations - 1;
+            for (var s = 0; s < segments; s++)
+            {
+                var i = s;
+                var j = (s + 1) % stations;
+                for (var k = 0; k < lanes; k++)
+                {
+                    var a = i * row + k;
+                    var b = a + 1;
+                    var c = j * row + k;
+                    var d = c + 1;
+                    triangles.Add(a); triangles.Add(c); triangles.Add(b);
+                    triangles.Add(b); triangles.Add(c); triangles.Add(d);
+                }
+            }
+            RefineDraped(positions, triangles, RibbonTolerance, ground, RibbonMaxPasses);
+
+            var first = buffer.Vertices.Count;
+            foreach (var p in positions)
+                buffer.Add(new Vector3(p.x, ground(p.x, p.y) + lift, p.y));
+            for (var index = 0; index + 2 < triangles.Count; index += 3)
+                buffer.UpwardTriangle(first + triangles[index], first + triangles[index + 1], first + triangles[index + 2]);
+        }
+
+        // ---------- forbidden area hatch ----------
+
+        /// <summary>
+        /// OCAD draws symbol 607 as an overlay, not an opaque fill: vertical purple hatch
+        /// lines over the map. Emit each hatch line as a draped ribbon clipped to the
+        /// polygon with the even-odd rule over all rings, so holes and self-intersecting
+        /// rings leave the right spans and every road, path and stream underneath stays
+        /// visible between the lines. Gameplay blocking comes from the separate mask.
+        /// </summary>
+        static void AddForbiddenHatch(MeshBuffer buffer, VectorFeature feature, float width, float lift, Rect mapRect, Func<float, float, float> ground)
+        {
+            if (feature.Parts.Count == 0) return;
+            var rings = new List<List<Vector2>>();
+            foreach (var part in feature.Parts)
+            {
+                var ring = ClipPolygon(part, mapRect);
+                if (ring.Count >= 3 && Math.Abs(SignedArea2(ring)) > 1.0) rings.Add(ring);
+            }
+            if (rings.Count == 0) return;
+
+            var minX = float.MaxValue;
+            var maxX = float.MinValue;
+            foreach (var ring in rings)
+            {
+                foreach (var point in ring)
+                {
+                    if (point.x < minX) minX = point.x;
+                    if (point.x > maxX) maxX = point.x;
+                }
+            }
+            // Fixed grid phase in local metres so the hatch stays coherent across objects.
+            var firstColumn = Mathf.Ceil(minX / ForbiddenHatchSpacing) * ForbiddenHatchSpacing;
+            var intersections = new List<float>();
+            for (var x = firstColumn; x <= maxX + 1e-4f; x += ForbiddenHatchSpacing)
+            {
+                intersections.Clear();
+                foreach (var ring in rings)
+                {
+                    for (var i = 0; i < ring.Count; i++)
                     {
-                        for (var k = 0; k < row; k++)
+                        var a = ring[i];
+                        var b = ring[(i + 1) % ring.Count];
+                        if ((a.x <= x && b.x > x) || (b.x <= x && a.x > x))
                         {
-                            var across = Mathf.Lerp(-width * 0.5f, width * 0.5f, k / (float)lanes);
-                            var p = points[s] + normals[s] * across;
-                            p.x = Mathf.Clamp(p.x, mapRect.xMin, mapRect.xMax);
-                            p.y = Mathf.Clamp(p.y, mapRect.yMin, mapRect.yMax);
-                            positions.Add(p);
+                            var t = (x - a.x) / (b.x - a.x);
+                            intersections.Add(a.y + t * (b.y - a.y));
                         }
                     }
-
-                    // A straight 3 m span across a convex crease of the heightmap dips under
-                    // the ground (up to half a metre in steep terrain), which cuts the ribbon
-                    // into visible gaps. Refine only spans whose midpoint deviates more than
-                    // the tolerance, keeping the lift larger than the worst remaining deviation.
-                    var triangles = new List<int>();
-                    var segments = closed ? stations : stations - 1;
-                    for (var s = 0; s < segments; s++)
+                }
+                if (intersections.Count < 2) continue;
+                intersections.Sort();
+                for (var i = 0; i + 1 < intersections.Count; i += 2)
+                {
+                    var y0 = Mathf.Clamp(intersections[i], mapRect.yMin, mapRect.yMax);
+                    var y1 = Mathf.Clamp(intersections[i + 1], mapRect.yMin, mapRect.yMax);
+                    if (y1 - y0 < MinimumLineLength) continue;
+                    var line = new List<Vector2>(2)
                     {
-                        var i = s;
-                        var j = (s + 1) % stations;
-                        for (var k = 0; k < lanes; k++)
-                        {
-                            var a = i * row + k;
-                            var b = a + 1;
-                            var c = j * row + k;
-                            var d = c + 1;
-                            triangles.Add(a); triangles.Add(c); triangles.Add(b);
-                            triangles.Add(b); triangles.Add(c); triangles.Add(d);
-                        }
-                    }
-                    RefineDraped(positions, triangles, RibbonTolerance, ground, RibbonMaxPasses);
-
-                    var first = buffer.Vertices.Count;
-                    foreach (var p in positions)
-                        buffer.Add(new Vector3(p.x, ground(p.x, p.y) + lift, p.y));
-                    for (var index = 0; index + 2 < triangles.Count; index += 3)
-                        buffer.UpwardTriangle(first + triangles[index], first + triangles[index + 1], first + triangles[index + 2]);
+                        new Vector2(x, y0),
+                        new Vector2(x, y1),
+                    };
+                    AddRibbonPolyline(buffer, line, width, lift, mapRect, ground);
                 }
             }
         }
 
-        // ---------- flat draped areas (water, forbidden areas) ----------
+        // ---------- flat draped areas (water) ----------
 
         static void AddDrapedArea(MeshBuffer buffer, VectorFeature feature, float lift, Rect mapRect, Func<float, float, float> ground)
         {

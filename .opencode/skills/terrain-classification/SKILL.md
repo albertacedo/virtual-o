@@ -51,13 +51,24 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
 - Polygons use a **scanline even-odd fill** and the white-forest closing a **separable
   sliding-window morphology**; both are O(cells), which is what keeps the 1 m sheet at a few
   seconds. Do not go back to point-in-polygon-per-cell or radius loops.
-- **Higher class priority wins every overlap.** Forbidden areas sit above everything. The
-  transport order below them is major roads, roads, railways, vehicle tracks, larger paths,
-  smaller footpaths and rivers; ordinary terrain fills remain below those corridors according
-  to their class priority. Within a class, the wider line stroke wins, then the later OCAD
-  feature (`orderKey` encodes this in the `priorities` array; `legend.json.overlapRule`
-  records it). Do not make lines unconditionally paint over areas: that lets a path or river
-  overwrite a forbidden area.
+- **Natural overlap order (since 2026-12-29, ADR 0009):** area fills use class priority as
+  the base terrain. Linear symbols paint over every area fill and are ordered geometrically:
+  the narrower stroke paints later, so a 2 m stream or 2.5 m footpath stays visible across a
+  wider track or road; equal widths follow OCAD object order (later feature on top).
+  `orderKey` encodes only this in `priorities`; `legend.json.overlapRule` records it. Malformed
+  line parts whose bounding-box diagonal is under 1.5 m are dropped before burning (same rule
+  as the Unity vector builder), so OCAD grid scribbles and stubs cannot cover another path;
+  `metadata.json.malformedLines` counts them.
+- **Forbidden areas (`607`) are a separate mask + hatch, not a terrain class (ADR 0008).**
+  `rasterize-classes.mjs` writes `forbidden.bin` on the same grid as `classes.bin` (1 = inside
+  a `607` polygon), and new `classes.bin` rasters contain zero class `26` cells. The underlying
+  terrain and line classes stay intact under the mask (Can Camps: 201,668 mask cells; classes
+  underneath include major roads, footpaths, buildings and forest). `build-bundle.mjs` crops
+  `terrain/forbidden.bin` with the class raster and records `manifest.classes.forbidden`.
+  Unity blocks cells where the mask is 1 and draws OCAD's purple vertical hatch
+  (`rgb(251,49,153)`, 6.5 m spacing, 1.5 m width) as vector ribbons above every road/path
+  layer. Class `26` `forbidden_area` stays in the legend and `TerrainClassRules` only for
+  legacy bundles, where it remains blocked.
 - **Elongated corridors are bridged before rasterising and before vector export.**
   `tools/lib/line-continuity.mjs` (`bridgeBrokenLines`) extends collinear same-family
   endpoints across 0.5–20 m gaps for watercourses (`305–308`) and 0.5–15 m for transport
@@ -109,4 +120,7 @@ description: Use when changing OCAD terrain-symbol mapping, class rasterisation,
   junction. A visual preview at 4× zoom on a bend and on a forest junction is the last check.
 - Rebuild recipe: `npm.cmd run build-map -- "data/input/<map>.ocd" --georeference <json>
   --dtm <prepared-dtm>` (or run `rasterize-classes.mjs` + `build-bundle.mjs` by hand) and
-  replace `classes/` and `map.bundle/` under `data/out/<map>-affine`.
+  replace `classes/` (now including `forbidden.bin`) and `map.bundle/` under
+  `data/out/<map>-affine`. Verification: count `forbidden_area` cells in `classes.bin` (must
+  be 0 in new bundles), check `forbidden.bin` cells against the polygon area, and run Unity
+  `VirtualO.EditorTools.ProjectSetup.ImportAndVerify` with `VIRTUALO_BUNDLE`.

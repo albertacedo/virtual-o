@@ -25,12 +25,14 @@ if (!Number.isInteger(dtm.width) || !Number.isInteger(dtm.height) || !(dtm.resol
   throw new Error('DTM metadata must contain integer width/height and a positive resolution')
 }
 
-// IDs are stable bundle values. Class priority resolves overlaps from top to bottom:
-// forbidden areas sit above everything, then major roads, roads, railways, vehicle
-// tracks, paths and footpaths, with water (lakes and streams) at the bottom of the
-// transport hierarchy but still above forest and open-land fills. Between two symbols
-// of the same class the wider line stroke wins (3 m paths over 2.5 m footpaths); equal
-// keys let the later OCAD feature win. The key encodes this order in one number.
+// IDs are stable bundle values. Class priority orders only the background area fills
+// (so a more specific terrain polygon replaces a broader one). Linear symbols paint
+// over every area fill and are ordered geometrically instead of by class priority:
+// the narrower stroke is painted last, so a 2 m stream or 2.5 m footpath stays visible
+// across a wider road or track; equal-width lines keep the later OCAD object on top,
+// as OCAD itself does within a colour. Forbidden-area polygons (607) do not paint a
+// terrain class at all: they go to a separate gameplay mask and stay in the vectors
+// as a hatched overlay, so they never erase the features underneath.
 const classes = [
   { id: 0, name: 'unclassified', priority: 0, color: '#777777' },
   { id: 1, name: 'open_land', priority: 10, color: '#e7d88b' },
@@ -126,23 +128,69 @@ const north = dtm.extent.north
 const pixels = Buffer.alloc(width * height)
 const priorities = new Uint32Array(width * height)
 const coverage = new Uint8Array(width * height)
+const forbiddenMask = new Uint8Array(width * height)
 const LINE_ORDER_BASE = 1000
-const MAX_STROKE_TIEBREAK_DECIMETRES = 99
+const MAX_LINE_STROKE_DECIMETRES = 255
+const MINIMUM_LINE_SPAN = 1.5
+let malformedLinePartsSkipped = 0
+let malformedLineFeaturesSkipped = 0
 
 function orderKey(klass, stroke, isLine) {
-  const strokeTieBreak = isLine
-    ? Math.max(0, Math.min(MAX_STROKE_TIEBREAK_DECIMETRES, Math.round(stroke * 10)))
-    : 0
-  return klass.priority * LINE_ORDER_BASE + strokeTieBreak
+  if (!isLine) return klass.priority
+  // Narrower strokes get a larger key and are therefore painted later (on top).
+  // Equal keys let the later OCAD feature win because `burn` overwrites on >=.
+  const width = Math.max(10, Math.min(MAX_LINE_STROKE_DECIMETRES, Math.round(stroke * 10)))
+  return LINE_ORDER_BASE + (MAX_LINE_STROKE_DECIMETRES - width)
 }
 
 function isLineGeometry(geometry) {
   return geometry?.type === 'LineString' || geometry?.type === 'MultiLineString'
 }
 
+function linePartSpan(points) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const point of points) {
+    if (!Array.isArray(point) || point.length < 2) continue
+    if (point[0] < minX) minX = point[0]
+    if (point[1] < minY) minY = point[1]
+    if (point[0] > maxX) maxX = point[0]
+    if (point[1] > maxY) maxY = point[1]
+  }
+  return Number.isFinite(minX) ? Math.hypot(maxX - minX, maxY - minY) : 0
+}
+
+// OCAD grid-intersection scribbles and tiny line stubs are malformed geometry rather
+// than corridors. Drop each line part whose bounding-box diagonal is under 1.5 m (the
+// same rule the Unity vector builder applies) so a malformed path cannot paint a blob
+// over another path. Polygons are left untouched.
+function usableLineGeometry(geometry) {
+  const parts = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.coordinates
+  const kept = []
+  let dropped = 0
+  for (const points of parts) {
+    if (!Array.isArray(points) || points.length < 2 || linePartSpan(points) < MINIMUM_LINE_SPAN) {
+      dropped += 1
+      continue
+    }
+    kept.push(points)
+  }
+  malformedLinePartsSkipped += dropped
+  if (kept.length === 0) {
+    malformedLineFeaturesSkipped += 1
+    return null
+  }
+  if (dropped === 0) return geometry
+  return geometry.type === 'LineString'
+    ? { ...geometry, coordinates: kept[0] }
+    : { ...geometry, coordinates: kept }
+}
+
 function burnGeometry(geometry, klass, stroke = 0) {
-  const key = orderKey(klass, stroke, isLineGeometry(geometry))
-  rasterizeGeometry(geometry, (x, y) => burn(x, y, klass, stroke, key))
+  const target = isLineGeometry(geometry) ? usableLineGeometry(geometry) : geometry
+  if (!target) return false
+  const key = orderKey(klass, stroke, isLineGeometry(target))
+  rasterizeGeometry(target, (x, y) => burn(x, y, klass, stroke, key))
+  return true
 }
 // Bounding box of the real map content: every non-text object that is not map
 // furniture. The bundle crops the terrain to it so the paper margin, the detached
@@ -181,6 +229,7 @@ const observedSymbolClasses = new Map()
 const observedLineWidths = new Map()
 const wallFenceDescriptions = new Map()
 const structureDescriptions = new Map()
+let forbiddenFeatures = 0
 
 function normalizeText(value) {
   return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
@@ -976,6 +1025,18 @@ for (let featureIndex = 0; featureIndex < rasterFeatures.length; featureIndex +=
   mappedFeatures += 1
   observedSymbolClasses.set(code, new Set([...(observedSymbolClasses.get(code) ?? []), entry.name]))
   if (entry.stroke) observedLineWidths.set(code, entry.stroke)
+  if (klass.name === 'forbidden_area') {
+    // Forbidden areas are an overlay, not a terrain material: rasterise them into a
+    // separate mask on the same grid so the classes, paths and streams underneath stay
+    // intact for display and future 3D rendering. Unity draws the OCAD purple hatch
+    // from vectors/objects.geojson; gameplay blocks cells where this mask is 1.
+    forbiddenFeatures += 1
+    rasterizeGeometry(feature.geometry, (x, y) => {
+      const index = pixelIndex(x, y)
+      if (index >= 0) forbiddenMask[index] = 1
+    })
+    continue
+  }
   const stroke = entry.stroke ?? 0
   burnGeometry(feature.geometry, klass, stroke)
 }
@@ -987,6 +1048,7 @@ for (let index = 0; index < panelMask.length; index += 1) {
   pixels[index] = 0
   priorities[index] = 0
   coverage[index] = 0
+  forbiddenMask[index] = 0
 }
 
 const whiteForest = byName.get('forest_runnable')
@@ -1015,8 +1077,11 @@ if (fillWhiteForest) {
 
 for (const id of pixels) if (id > 0) touchedClasses[id] += 1
 touchedClasses[0] = pixels.length - touchedClasses.reduce((sum, count) => sum + count, 0)
+let forbiddenCells = 0
+for (const value of forbiddenMask) if (value) forbiddenCells += 1
 await fs.mkdir(outputDir, { recursive: true })
 await fs.writeFile(path.join(outputDir, 'classes.bin'), pixels)
+await fs.writeFile(path.join(outputDir, 'forbidden.bin'), forbiddenMask)
 if (boundary) await fs.writeFile(path.join(outputDir, 'map-area.bin'), boundary.area)
 const symbolMappingEntries = new Map([...symbolClasses].map(([code, entry]) => [Number(code), entry.name]))
 for (const [code, names] of observedSymbolClasses) {
@@ -1028,9 +1093,9 @@ const sortedObject = (map) => Object.fromEntries([...map].sort(([a], [b]) => Num
 const legend = {
   formatVersion: 1,
   encoding: 'unsigned 8-bit class ID; row-major; rows north to south',
-  rasterization: 'polygon scanline fill and lines sampled at less than half-cell intervals, burnt with their stroke width and bridged at diagonal steps so they stay 4-connected; elongated line endpoints bridged across small OCAD object gaps; higher overlap key wins (forbidden areas > major roads > roads > railways > vehicle tracks > larger paths > smaller paths > rivers); points assigned to containing cell; repeated map meridians and cartouche panels excluded; thin unclassified slivers inside the map footprint filled with the neighbouring class; remaining white map areas filled as forest_runnable',
+  rasterization: 'polygon scanline fill in class-priority order; lines sampled at less than half-cell intervals, burnt over area fills with their stroke width and bridged at diagonal steps so they stay 4-connected; narrower line strokes paint over wider ones and equal widths follow OCAD object order; malformed line parts under 1.5 m bounding-box diagonal are skipped; elongated line endpoints bridged across small OCAD object gaps; forbidden-area polygons (607) are written to the separate forbidden mask instead of replacing terrain; points assigned to containing cell; repeated map meridians and cartouche panels excluded; thin unclassified slivers inside the map footprint filled with the neighbouring class; remaining white map areas filled as forest_runnable',
   defaultClass: 0,
-  overlapRule: 'forbidden areas paint over everything; otherwise higher class priority wins (major_road > road > railway > vehicle_track > footpath > building > ... > water), with the wider line stroke winning ties inside a class and the later OCAD feature breaking remaining ties',
+  overlapRule: 'area fills use class priority as the base terrain; line symbols paint over every area fill and narrower strokes paint over wider ones (a stream or footpath stays visible across a track or road), with equal widths following OCAD object order (later feature on top); malformed short line parts are dropped before painting; forbidden areas are a separate gameplay mask plus a hatched vector overlay and never paint over terrain classes or vector features',
   excludedMapGridLines: meridianDetection.method,
   excludedLegendAreas: 'exclude features outside the densest map-content region when they are spatially associated with an explicit legend title (e.g. Legend, Legenda, Llegenda, Légende, Leyenda)',
   excludedCartouchePanels: panelDetection.method,
@@ -1056,6 +1121,21 @@ const metadata = {
   unmappedFeatures,
   excludedFeatures: collection.features.length - mappedFeatures - unmappedFeatures,
   excludedFeatureIds,
+  forbiddenAreas: {
+    file: 'forbidden.bin',
+    encoding: 'unsigned 8-bit mask; 1 = forbidden; row-major; rows north to south; same grid as classes.bin',
+    width, height, resolution,
+    classId: byName.get('forbidden_area').id,
+    features: forbiddenFeatures,
+    cells: forbiddenCells,
+    method: 'OCAD 607 polygons are rasterised into a separate mask on the class grid; they do not paint the forbidden_area class into classes.bin, so underlying terrain and line features remain intact; Unity blocks movement where the mask is 1 and draws the OCAD purple hatch from vectors/objects.geojson',
+  },
+  malformedLines: {
+    minimumSpanMetres: MINIMUM_LINE_SPAN,
+    skippedFeatures: malformedLineFeaturesSkipped,
+    skippedParts: malformedLinePartsSkipped,
+    method: 'drop line string parts whose bounding-box diagonal is under 1.5 m before burning, matching the vector builder, so grid scribbles and stubs cannot cover another path',
+  },
   lineContinuity: {
     bridgedGaps: lineBridging.bridged,
     watercourseGaps: lineBridging.watercourse,
@@ -1103,5 +1183,6 @@ const metadata = {
 await fs.writeFile(path.join(outputDir, 'legend.json'), `${JSON.stringify(legend, null, 2)}\n`)
 await fs.writeFile(path.join(outputDir, 'metadata.json'), `${JSON.stringify(metadata, null, 2)}\n`)
 console.log(`  rasterised ${mappedFeatures} mapped features; ${metadata.classifiedCells}/${metadata.totalCells} cells classified; bridged ${lineBridging.bridged} elongated line gaps (${lineBridging.watercourse} watercourse, ${lineBridging.transport} transport)`)
+console.log(`  forbidden overlay: ${forbiddenFeatures} polygons, ${forbiddenCells} mask cells; skipped ${malformedLinePartsSkipped} malformed line parts in ${malformedLineFeaturesSkipped} features`)
 if (boundary) console.log(`  white forest: ${whiteForestCells} cells filled inside a ${boundary.cells}-cell map area (${sliverCells} sliver cells and ${speckCells} speck cells taken by neighbours first)`)
-console.log(`  wrote ${path.join(outputDir, 'classes.bin')}`)
+console.log(`  wrote ${path.join(outputDir, 'classes.bin')} and ${path.join(outputDir, 'forbidden.bin')}`)

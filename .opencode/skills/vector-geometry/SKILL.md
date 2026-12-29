@@ -9,9 +9,12 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   `vectors/objects.geojson` (source features in projected metres, cropped to the map
   content, map furniture already removed and elongated line gaps bridged by
   `tools/lib/line-continuity.mjs` in `build-bundle.mjs`). The style table lives in
-  Unity (`VectorGeometryBuilder.Specs`), not in the bundle, and the geometry is visual
-  only: no colliders, no change to `TerrainClassRules` or `FirstPersonWalker`.
-- **Files:** `Assets/VirtualO/Runtime/MapBundle.cs` reads `VectorsFile` (`HasVectors`);
+  Unity (`VectorGeometryBuilder.Specs`), not in the bundle, and the geometry itself is
+  visual only: no colliders from vector meshes. Gameplay blocking/speed comes from
+  `TerrainClassRules` plus the separate forbidden mask (`BundleWorld.IsBlocked`), not from the
+  hatch or ribbon meshes.
+- **Files:** `Assets/VirtualO/Runtime/MapBundle.cs` reads `VectorsFile` (`HasVectors`) and,
+  when present, `terrain/forbidden.bin` (optional, same grid as `classes.bin`; `IsForbidden`);
   `Assets/VirtualO/Runtime/VectorMap.cs` parses GeoJSON with `MiniJson` into
   `VectorFeature` parts in **local metres** (`x = easting - MapWest`, `y/z = northing -
   MapNorth`, so x is 0..MapWidth and z is -MapHeight..0); it skips `kind == "text"` and
@@ -26,7 +29,10 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   bundle heightmap directly for meshes: the terrain has its own resampling.
 - **Layer classification** (`Classify`): LineString codes 501–502 `major-roads`, 503–504
   `roads`, 505 `vehicle-tracks`, 506 `paths`, 507–508 `footpaths`, 516 `railways`, 305–306
-  `streams`, 307 `intermittent-streams`; polygons 301–302 `water`; codes 519–525
+  `streams`, 307 `intermittent-streams`; polygons 301–302 `water`, 607 `forbidden-areas`
+  (OCAD-style purple vertical hatch, `LayerMode.Hatch`: 6.5 m spacing aligned to a fixed local
+  phase, 1.5 m wide ribbons clipped to the polygon with the even-odd rule over all rings, so
+  holes and self-intersecting rings leave the right spans; colour `rgb(251,49,153)`); codes 519–525
   `wallFenceLayer` mirrors `wallFenceClassName` in `rasterize-classes.mjs` (`mur|wall` is a
   wall; `infranchissable|\bhigh\b` is high; otherwise fence; `ruin` in the description
   lowers the slab); 526–530 buildings follow `IsBuilding`, mirroring `structureClassName`
@@ -37,11 +43,12 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   below −0.9, or below −0.75 with a leg under 5 m), and RDP micro-zigzags (0.25 m ribbons,
   0.15 m walls); clipped segments shorter than 1 m are dropped. Ribbons are resampled every
   3 m, every width gets `ceil(width / 2.5)` lanes, and miter normals are limited to 1.5x.
-  Lifts follow the class-raster top-to-bottom overlap order: forbidden areas 0.20 m, major
-  roads 0.18 m, roads 0.17 m, railways 0.16 m, vehicle tracks 0.15 m, paths 0.14 m,
-  footpaths 0.13 m, streams 0.12 m, intermittent streams 0.11 m and water areas 0.10 m.
-  Higher-priority layers cross over lower-priority ones instead of disappearing underneath.
-  A straight 3 m span
+  Lifts mirror the natural overlap rule (ADR 0009): the narrower the stroke, the higher the
+  lift — major roads 0.11 m, roads 0.12 m, vehicle tracks 0.13 m, railways 0.14 m, paths
+  0.142 m, footpaths 0.15 m, streams 0.16 m, intermittent streams 0.17 m — so a stream or
+  path crosses over a wider road or track instead of disappearing underneath; water areas sit
+  at 0.10 m under every line and the forbidden hatch sits at 0.20 m above every ribbon.
+  Same-width layers differ by millimetres to avoid z-fighting. A straight 3 m span
   across a convex heightmap crease dips under the ground (by up to ~0.5 m in steep terrain)
   and cuts a ribbon into gaps, so ribbon strips are then refined with the same
   `RefineDraped` red-green midpoint subdivision as water: tolerance 0.02 m, capped at 8
@@ -72,11 +79,16 @@ description: Use when changing how vectors/objects.geojson becomes Unity geometr
   `VerifyVectors` checks each layer's child, mesh/summary match, URP/Lit material, bounds
   inside the map, all normals of upward layers (`major-roads`, `roads`, `vehicle-tracks`,
   `paths`, `footpaths`, `railways`, `streams`, `intermittent-streams`, `water`,
-  `building-roofs`) have y > 0.1 and average > 0.7, and wall layers have some horizontal
-  normals. Run batch `ImportAndVerify` with `VIRTUALO_BUNDLE` set, Unity **closed**, `-quit`
-  and preferably `-nographics` (without `-quit` a successful batch stays open forever;
-  failed methods abort and exit 1). Current baselines: Bugeat Nord 117/2,347 features in 11
-  layers, 98,539 vertices; Can Camps 1,653/8,013 features in 16 layers, 631,070 vertices.
+  `forbidden-areas`, `building-roofs`) have y > 0.1 and average > 0.7, and wall layers have
+  some horizontal normals. When the bundle has `terrain/forbidden.bin`, `VerifyScene` also
+  checks the scene's forbidden texture grid, that a marked cell is forbidden in `BundleWorld`,
+  and that the legacy `forbidden_area` class was not painted there; bundles with zero masked
+  cells (Bugeat) skip the probe. Run batch `ImportAndVerify` with `VIRTUALO_BUNDLE` set,
+  Unity **closed**, `-quit` and preferably `-nographics` (without `-quit` a successful batch
+  stays open forever; failed methods abort and exit 1). Current baselines: Bugeat Nord
+  117/2,347 features in 11 layers, 98,539 vertices; Can Camps 1,658/8,013 features in 17
+  layers, 687,672 vertices (forbidden hatch included; batch preview 2026-12-29 shows purple
+  vertical hatch over surviving roads, paths, water and terrain).
   For a visual check, render a camera to a temporary PNG in a batch run without
   `-nographics` (the temporary editor script must not be committed). To check terrain
   poke-through numerically, raycast down onto the `TerrainCollider` (`Physics.Raycast` after

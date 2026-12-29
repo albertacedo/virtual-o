@@ -56,6 +56,8 @@ namespace VirtualO
             { "impassable_wall", new TerrainRule(0f, true) },
             // Legacy bundles called every wall and fence "wall" and blocked it.
             { "wall", new TerrainRule(0f, true) },
+            // New bundles keep forbidden areas in a separate mask; this rule still blocks
+            // the legacy bundles that painted class 26 over the terrain raster.
             { "forbidden_area", new TerrainRule(0f, true) },
             { "railway", new TerrainRule(0f, true) },
             { "paved_surface", new TerrainRule(6.0f, false) },

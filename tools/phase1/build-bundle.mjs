@@ -61,6 +61,7 @@ let classMetadata = null
 let classRatio = 1
 let crop = null
 let classCrop = null
+let hasForbiddenMask = false
 if (classesDir) {
   classMetadata = await readJson(path.join(classesDir, 'metadata.json'))
   // The class raster may be finer than the DTM: the DTM cell size must be an integer
@@ -77,6 +78,14 @@ if (classesDir) {
   }
   const classBytes = await fs.stat(path.join(classesDir, 'classes.bin'))
   if (classBytes.size !== classMetadata.width * classMetadata.height) throw new Error('class raster byte size does not match its grid dimensions')
+  try {
+    const forbiddenBytes = await fs.stat(path.join(classesDir, 'forbidden.bin'))
+    if (forbiddenBytes.size !== classMetadata.width * classMetadata.height) throw new Error('forbidden mask byte size does not match its grid dimensions')
+    hasForbiddenMask = true
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('forbidden')) throw error
+    // Older class runs did not write the separate forbidden mask.
+  }
 
   // The class raster records the bounding box of the real map content: the non-text
   // objects left after excluding map furniture. Crop every layer to it, so the paper
@@ -114,6 +123,10 @@ if (classesDir) {
     legend: 'terrain/legend.json',
     resolution: classMetadata.resolution,
     encoding: 'unsigned 8-bit class ID; row-major; rows north to south',
+    ...(hasForbiddenMask ? {
+      forbidden: 'terrain/forbidden.bin',
+      forbiddenEncoding: 'unsigned 8-bit mask; 1 = gameplay forbidden; row-major; rows north to south; same grid as classes.bin',
+    } : {}),
   }
 }
 
@@ -233,6 +246,13 @@ if (crop) {
   const croppedClasses = cropBuffer(sourceClasses, classMetadata.width, classCrop, 1)
   const counts = new Uint32Array(256)
   for (const id of croppedClasses) counts[id] += 1
+  let croppedForbidden = null
+  let forbiddenCells = 0
+  if (hasForbiddenMask) {
+    const sourceForbidden = await fs.readFile(path.join(classesDir, 'forbidden.bin'))
+    croppedForbidden = cropBuffer(sourceForbidden, classMetadata.width, classCrop, 1)
+    for (const value of croppedForbidden) if (value) forbiddenCells += 1
+  }
   let mapAreaCells = null
   try {
     const area = cropBuffer(await fs.readFile(path.join(classesDir, 'map-area.bin')), classMetadata.width, classCrop, 1)
@@ -265,6 +285,14 @@ if (crop) {
       ...(mapAreaCells === null ? {} : { mapAreaCells }),
     }
   }
+  if (terrainMetadata.forbiddenAreas) {
+    terrainMetadata.forbiddenAreas = {
+      ...terrainMetadata.forbiddenAreas,
+      width: classCrop.width,
+      height: classCrop.height,
+      ...(croppedForbidden ? { cells: forbiddenCells } : {}),
+    }
+  }
   const legend = await readJson(path.join(classesDir, 'legend.json'))
   const croppedLegend = {
     ...legend,
@@ -272,6 +300,7 @@ if (crop) {
   }
   await fs.mkdir(path.join(bundleDir, 'terrain'), { recursive: true })
   await fs.writeFile(path.join(bundleDir, 'terrain', 'classes.bin'), croppedClasses)
+  if (croppedForbidden) await fs.writeFile(path.join(bundleDir, 'terrain', 'forbidden.bin'), croppedForbidden)
   await fs.writeFile(path.join(bundleDir, 'terrain', 'legend.json'), `${JSON.stringify(croppedLegend, null, 2)}\n`)
   await fs.writeFile(path.join(bundleDir, 'terrain', 'metadata.json'), `${JSON.stringify(terrainMetadata, null, 2)}\n`)
 } else {
@@ -279,6 +308,7 @@ if (crop) {
   await copy(path.join(dtmDir, 'metadata.json'), path.join(bundleDir, 'height', 'metadata.json'))
   if (classesDir) {
     await copy(path.join(classesDir, 'classes.bin'), path.join(bundleDir, 'terrain', 'classes.bin'))
+    if (hasForbiddenMask) await copy(path.join(classesDir, 'forbidden.bin'), path.join(bundleDir, 'terrain', 'forbidden.bin'))
     await copy(path.join(classesDir, 'legend.json'), path.join(bundleDir, 'terrain', 'legend.json'))
     await copy(path.join(classesDir, 'metadata.json'), path.join(bundleDir, 'terrain', 'metadata.json'))
   }
